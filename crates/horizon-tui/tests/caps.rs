@@ -1,0 +1,217 @@
+use horizon_tui::caps::{Caps, Env, Options, Source};
+use horizon_tui::{Depth, Rgb, Scheme, Tok};
+
+/// Environment variables as `(name, value)` pairs.
+type Vars<'a> = &'a [(&'a str, &'a str)];
+
+fn env(vars: Vars) -> Env {
+    let mut e = Env::default();
+    for &(k, v) in vars {
+        let v = Some(v.to_string());
+        match k {
+            "TERM" => e.term = v,
+            "TERM_PROGRAM" => e.term_program = v,
+            "COLORTERM" => e.colorterm = v,
+            "COLORFGBG" => e.colorfgbg = v,
+            "NO_COLOR" => e.no_color = true,
+            "KITTY_WINDOW_ID" => e.kitty_window_id = true,
+            "LANG" => e.locale = v,
+            _ => panic!("unknown variable {k}"),
+        }
+    }
+    e
+}
+
+fn decide(vars: Vars) -> Caps {
+    Caps::decide(&env(vars), &Options::default(), None)
+}
+
+const DARK_BG: Rgb = Rgb(0x1e, 0x1e, 0x2e);
+const LIGHT_BG: Rgb = Rgb(0xfa, 0xfa, 0xf8);
+
+#[test]
+fn depth_follows_the_environment() {
+    let cases: &[(Vars, Depth)] = &[
+        (&[], Depth::Ansi16),
+        (&[("TERM", "xterm")], Depth::Ansi16),
+        (&[("TERM", "xterm-256color")], Depth::Ansi256),
+        (&[("TERM", "screen-256color")], Depth::Ansi256),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal")], Depth::Ansi256),
+        (&[("TERM", "xterm"), ("COLORTERM", "truecolor")], Depth::TrueColor),
+        (&[("TERM", "xterm"), ("COLORTERM", "24bit")], Depth::TrueColor),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "iTerm.app")], Depth::TrueColor),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "WezTerm")], Depth::TrueColor),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty")], Depth::TrueColor),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "vscode")], Depth::TrueColor),
+        (&[("TERM", "xterm-kitty")], Depth::TrueColor),
+        (&[("TERM", "xterm-ghostty")], Depth::TrueColor),
+        (&[("TERM", "wezterm")], Depth::TrueColor),
+        (&[("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("NO_COLOR", "1")], Depth::Ansi16),
+        (&[("TERM", "dumb"), ("COLORTERM", "truecolor")], Depth::Ansi16),
+    ];
+    for (vars, want) in cases {
+        assert_eq!(decide(vars).depth, *want, "{vars:?}");
+    }
+}
+
+#[test]
+fn color_flag_wins_over_the_environment() {
+    let e = env(&[("TERM", "dumb"), ("NO_COLOR", "1")]);
+    let opts = Options { color: Some(Depth::TrueColor), ..Options::default() };
+    assert_eq!(Caps::decide(&e, &opts, None).depth, Depth::TrueColor);
+    let e = env(&[("COLORTERM", "truecolor")]);
+    let opts = Options { color: Some(Depth::Ansi256), ..Options::default() };
+    assert_eq!(Caps::decide(&e, &opts, None).depth, Depth::Ansi256);
+}
+
+#[test]
+fn scheme_from_osc11_then_colorfgbg_then_dark() {
+    let cases: &[(Vars, Option<Rgb>, Scheme, Source)] = &[
+        (&[], None, Scheme::Dark, Source::Default),
+        (&[], Some(DARK_BG), Scheme::Dark, Source::Osc11),
+        (&[], Some(LIGHT_BG), Scheme::Light, Source::Osc11),
+        (&[("COLORFGBG", "15;0")], Some(LIGHT_BG), Scheme::Light, Source::Osc11),
+        (&[("COLORFGBG", "0;15")], Some(DARK_BG), Scheme::Dark, Source::Osc11),
+        (&[("COLORFGBG", "0;15")], None, Scheme::Light, Source::Colorfgbg),
+        (&[("COLORFGBG", "0;7")], None, Scheme::Light, Source::Colorfgbg),
+        (&[("COLORFGBG", "15;0")], None, Scheme::Dark, Source::Colorfgbg),
+        (&[("COLORFGBG", "7;8")], None, Scheme::Dark, Source::Colorfgbg),
+        (&[("COLORFGBG", "0;default;15")], None, Scheme::Light, Source::Colorfgbg),
+        (&[("COLORFGBG", "15;default;0")], None, Scheme::Dark, Source::Colorfgbg),
+        (&[("COLORFGBG", "15;default")], None, Scheme::Dark, Source::Default),
+        (&[("COLORFGBG", "0;12")], None, Scheme::Dark, Source::Default),
+    ];
+    for (vars, osc11, scheme, source) in cases {
+        let c = Caps::decide(&env(vars), &Options::default(), *osc11);
+        assert_eq!((c.scheme, c.background_source), (*scheme, *source), "{vars:?} {osc11:?}");
+        assert_eq!(c.background_reported, *osc11);
+    }
+}
+
+#[test]
+fn theme_flag_wins_over_osc11_and_colorfgbg() {
+    let e = env(&[("COLORFGBG", "0;15")]);
+    let opts = Options { theme: Some(Scheme::Dark), ..Options::default() };
+    let c = Caps::decide(&e, &opts, Some(LIGHT_BG));
+    assert_eq!(c.scheme, Scheme::Dark);
+    // A light report under a dark theme is not the pane's base.
+    assert_eq!(c.background, Tok::Canvas.value(Scheme::Dark).rgb);
+    assert_eq!(c.background_source, Source::Flag);
+    assert_eq!(c.background_reported, Some(LIGHT_BG));
+
+    let opts = Options { theme: Some(Scheme::Light), ..Options::default() };
+    let c = Caps::decide(&e, &opts, Some(LIGHT_BG));
+    assert_eq!((c.scheme, c.background, c.background_source), (Scheme::Light, LIGHT_BG, Source::Osc11));
+}
+
+#[test]
+fn background_is_the_report_or_the_scheme_default() {
+    let c = Caps::decide(&Env::default(), &Options::default(), Some(DARK_BG));
+    assert_eq!(c.background, DARK_BG);
+    let c = Caps::decide(&Env::default(), &Options::default(), None);
+    assert_eq!(c.background, Tok::Canvas.value(Scheme::Dark).rgb);
+    let c = decide(&[("COLORFGBG", "0;15")]);
+    assert_eq!(c.background, Tok::Surface.value(Scheme::Light).rgb);
+}
+
+#[test]
+fn round_caps_where_the_terminal_draws_them() {
+    let cases: &[(Vars, bool, Source)] = &[
+        (&[("TERM", "xterm-kitty")], true, Source::Env),
+        (&[("TERM", "xterm-256color"), ("KITTY_WINDOW_ID", "1")], true, Source::Env),
+        (&[("TERM", "xterm-ghostty")], true, Source::Env),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty")], true, Source::Env),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "WezTerm")], true, Source::Env),
+        (&[("TERM", "wezterm")], true, Source::Env),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal")], false, Source::Default),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "iTerm.app")], false, Source::Default),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Rex")], false, Source::Default),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Herdr")], false, Source::Default),
+        (&[], false, Source::Default),
+    ];
+    for (vars, round, source) in cases {
+        let c = decide(vars);
+        assert_eq!((c.round_caps, c.round_source), (*round, *source), "{vars:?}");
+    }
+}
+
+#[test]
+fn caps_flag_wins() {
+    let kitty = env(&[("TERM", "xterm-kitty")]);
+    let opts = Options { round_caps: Some(false), ..Options::default() };
+    let c = Caps::decide(&kitty, &opts, None);
+    assert_eq!((c.round_caps, c.round_source), (false, Source::Flag));
+    let apple = env(&[("TERM_PROGRAM", "Apple_Terminal")]);
+    let opts = Options { round_caps: Some(true), ..Options::default() };
+    let c = Caps::decide(&apple, &opts, None);
+    assert_eq!((c.round_caps, c.round_source), (true, Source::Flag));
+}
+
+#[test]
+fn apple_terminal_is_256_colours_with_half_caps() {
+    let c = decide(&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal"), ("LANG", "en_US.UTF-8")]);
+    assert_eq!(c.depth, Depth::Ansi256);
+    assert!(!c.round_caps);
+    assert!(c.utf8);
+}
+
+#[test]
+fn mouse_defaults_on() {
+    assert!(decide(&[]).mouse);
+    let opts = Options { mouse: Some(false), ..Options::default() };
+    assert!(!Caps::decide(&Env::default(), &opts, None).mouse);
+}
+
+#[test]
+fn utf8_from_the_locale_unless_ascii() {
+    let cases: &[(Option<&str>, bool)] = &[
+        (Some("en_US.UTF-8"), true),
+        (Some("C.utf8"), true),
+        (Some("de_DE.Utf-8"), true),
+        (Some("C"), false),
+        (Some("en_US.ISO-8859-1"), false),
+        (None, false),
+    ];
+    for (locale, want) in cases {
+        let e = Env { locale: locale.map(String::from), ..Env::default() };
+        assert_eq!(Caps::decide(&e, &Options::default(), None).utf8, *want, "{locale:?}");
+    }
+    let e = Env { locale: Some("en_US.UTF-8".into()), ..Env::default() };
+    let opts = Options { ascii: true, ..Options::default() };
+    let c = Caps::decide(&e, &opts, None);
+    assert!(!c.utf8 && c.ascii);
+}
+
+#[test]
+fn probe_json_reports_decisions_and_raw_env() {
+    let e = env(&[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor"), ("LANG", "en_US.UTF-8")]);
+    let c = Caps::decide(&e, &Options::default(), Some(LIGHT_BG));
+    let v: serde_json::Value = serde_json::from_str(&c.to_json(&e)).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "depth": "truecolor",
+            "scheme": "light",
+            "background": "#fafaf8",
+            "backgroundReported": "#fafaf8",
+            "backgroundSource": "osc11",
+            "roundCaps": true,
+            "roundSource": "env",
+            "mouse": true,
+            "utf8": true,
+            "ascii": false,
+            "term": "xterm-kitty",
+            "termProgram": null,
+            "colorterm": "truecolor",
+        })
+    );
+
+    let e = Env { term: Some("we\"ird\\".into()), ..Env::default() };
+    let c = Caps::decide(&e, &Options::default(), None);
+    let v: serde_json::Value = serde_json::from_str(&c.to_json(&e)).unwrap();
+    assert_eq!(v["depth"], "16");
+    assert_eq!(v["background"], Tok::Canvas.value(Scheme::Dark).rgb.hex());
+    assert_eq!(v["backgroundReported"], serde_json::Value::Null);
+    assert_eq!(v["backgroundSource"], "default");
+    assert_eq!(v["term"], "we\"ird\\");
+}

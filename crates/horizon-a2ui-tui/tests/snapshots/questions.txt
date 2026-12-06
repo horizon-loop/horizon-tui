@@ -1,0 +1,50 @@
+  coupon-signout              2 open · 1 answered · 0 sent              Claude Code is listening
+
+  ╭─────────────────────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                             │
+  │  ◌ 1. Keep which coupon when a guest cart merges in?                                        │
+  │    Recommend the higher discount: nobody loses a code they typed.                           │
+  │                                                                                             │
+  │  ╭───────────────────────────────────────────────────────────────────────────────────────╮  │
+  │  │ ◉ The higher discount  ✶ Recommended                                               ▾  │  │
+  │  │ ○ The signed-in cart's                                                             ▾  │  │
+  │  │ ○ The guest cart's                                                                 ▾  │  │
+  │  │          ╭─────────────────────────────────────────────────────────────────────────╮  │  │
+  │  │ ○ Other  │ Your own answer                                                         │  │  │
+  │  │          ╰─────────────────────────────────────────────────────────────────────────╯  │  │
+  │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
+  │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
+  │                                                                                             │
+  │   Recommended pick · not answered yet                                            Answer   │
+  │                                                                                             │
+  ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ╭─────────────────────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                             │
+  │  ◌ 2. An expired coupon: show a notice or drop it silently?                                 │
+  │    Recommend a notice: Mia asked for one in #1188.                                          │
+  │                                                                                             │
+  │  ╭───────────────────────────────────────────────────────────────────────────────────────╮  │
+  │  │ ◉ Show a notice  ✶ Recommended                                                     ▾  │  │
+  │  │ ○ Drop it silently                                                                 ▾  │  │
+  │  │          ╭─────────────────────────────────────────────────────────────────────────╮  │  │
+  │  │ ○ Other  │ Your own answer                                                         │  │  │
+  │  │          ╰─────────────────────────────────────────────────────────────────────────╯  │  │
+  │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
+  │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
+  │                                                                                             │
+  │   Recommended pick · not answered yet                                            Answer   │
+  │                                                                                             │
+  ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+
+                                                                                  ✓ Accept all 
+
+
+
+
+
+
+
+
+
+ ↑↓ option   Space pick   → open   Enter answer   ? ask                       q close

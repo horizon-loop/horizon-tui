@@ -1,0 +1,1182 @@
+//! The widgets of the approved horizon-tui designs, cell for cell: rounded outline cards, pills with round caps
+//! (half blocks without them), outlined fields with the label in the top border, and focus as an outline: fields
+//! their own, pills a stadium ring in the cells around them, option rows their │ sides.
+//!
+//! Every function draws at a position and returns the columns or rows it took; `dry` variants only measure.
+
+use crate::color::{Color, Scheme};
+use crate::screen::{Attrs, Bg, Screen, width};
+use crate::text::{Run, line_text, md_runs, wrap_plain, wrap_runs};
+use crate::theme::Tok;
+
+/// Powerline Extra round caps: a half disc filling the cell's height.
+pub const ROUND: (&str, &str) = ("\u{e0b6}", "\u{e0b4}");
+/// The fallback: half blocks, square ends.
+pub const HALF: (&str, &str) = ("▐", "▌");
+/// Thin half circles: the focus ring's sides around a pill.
+pub const ARCS: (&str, &str) = ("\u{e0b7}", "\u{e0b5}");
+
+/// A styled run of a pill: text, colour, attributes.
+pub type Span = (String, Option<Color>, Attrs);
+
+pub fn span(text: impl Into<String>, fg: Option<Color>, attrs: Attrs) -> Span {
+    (text.into(), fg, attrs)
+}
+
+fn ansi(i: u8) -> Option<Color> {
+    Some(Color::Ansi(i))
+}
+
+fn dark(s: &Screen) -> bool {
+    s.scheme == Scheme::Dark
+}
+
+/// The text cursor's cell colour: the foreground, or the 16-colour default foreground.
+fn cursor(s: &Screen) -> Option<Color> {
+    s.fgc(Tok::Fg, None).or(if dark(s) { ansi(7) } else { ansi(0) })
+}
+
+// ---------- text ----------
+
+/// Inline Markdown at (x, y) wrapped to `w`; returns the rows. Code spans are well pills.
+pub fn md(s: &mut Screen, x: i32, y: i32, w: i32, text: &str, fg: Tok, bold: bool, italic: bool) -> i32 {
+    let lines = wrap_runs(&md_runs(text), w);
+    let caps = if s.round { ROUND } else { HALF };
+    for (i, line) in lines.iter().enumerate() {
+        let ly = y + i as i32;
+        let mut cx = x;
+        for (t, kind) in line {
+            let mut attrs = if bold || *kind == Run::Bold { Attrs::BOLD } else { Attrs::NONE };
+            if italic {
+                attrs = attrs.with(Attrs::ITALIC);
+            }
+            if *kind == Run::Code {
+                if s.is16() {
+                    cx += s.put(cx, ly, t, ansi(6), Bg::Keep, attrs);
+                    continue;
+                }
+                let under = s.bg_at(cx, ly);
+                let well = s.tok(Tok::Inset, under);
+                s.put(cx, ly, caps.0, well, Bg::Set(under), Attrs::NONE);
+                let fg = s.tok(Tok::Fg, well);
+                s.put(cx + 1, ly, t, fg, Bg::Set(well), attrs);
+                s.put(cx + 1 + width(t), ly, caps.1, well, Bg::Set(under), Attrs::NONE);
+                cx += width(t) + 2;
+            } else {
+                let c = s.fgc(fg, None);
+                cx += s.put(cx, ly, t, c, Bg::Keep, attrs);
+            }
+        }
+    }
+    lines.len() as i32
+}
+
+/// Rows `md` takes.
+pub fn md_rows(text: &str, w: i32) -> i32 {
+    wrap_runs(&md_runs(text), w).len() as i32
+}
+
+/// The AI gradient across text, one colour per cell (ai-text-1 → ai-text-2 at 55% → ai-text-3).
+pub fn grad(s: &mut Screen, x: i32, y: i32, text: &str, attrs: Attrs) -> i32 {
+    if s.is16() {
+        return s.put(x, y, text, ansi(13), Bg::Keep, attrs);
+    }
+    let (a, b, c) = (s.tok(Tok::AiText1, None), s.tok(Tok::AiText2, None), s.tok(Tok::AiText3, None));
+    let chars: Vec<char> = text.chars().collect();
+    let n = (chars.len() as f64 - 1.0).max(1.0);
+    let mut cx = x;
+    for (i, ch) in chars.iter().enumerate() {
+        let t = i as f64 / n;
+        let col = if t <= 0.55 { s.mix(b, a, t / 0.55) } else { s.mix(c, b, (t - 0.55) / 0.45) };
+        cx += s.put(cx, y, &ch.to_string(), col, Bg::Keep, attrs);
+    }
+    cx - x
+}
+
+/// Text in capitals, in `tok` (fg-subtle by default).
+pub fn caps(s: &mut Screen, x: i32, y: i32, text: &str, tok: Tok) -> i32 {
+    let c = s.fgc(tok, None);
+    s.put(x, y, &text.to_uppercase(), c, Bg::Keep, Attrs::NONE)
+}
+
+// ---------- surfaces ----------
+
+/// A rounded outline ╭─╮ │ │ ╰─╯ with `h` rows inside. No fill unless `fill`: then the inside is filled and half a
+/// cell of background shows between line and fill. `ring_color` overrides the line colour.
+pub fn card(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    fill: Option<Tok>,
+    ring: Option<Tok>,
+    ring_color: Option<Color>,
+    name: Option<&str>,
+) {
+    let under = s.bg_at(x, y);
+    let default_ring = if dark(s) { Tok::Line } else { Tok::LineStrong };
+    let col = ring_color.or(s.fgc(ring.unwrap_or(default_ring), under));
+    if let Some(f) = fill
+        && !s.is16()
+    {
+        let c = s.tok(f, under);
+        s.fill(x + 1, y + 1, w - 2, h, c);
+    }
+    let mid = "─".repeat((w - 2).max(0) as usize);
+    s.put(x, y, &format!("╭{mid}╮"), col, Bg::Keep, Attrs::NONE);
+    for yy in y + 1..y + 1 + h {
+        s.put(x, yy, "│", col, Bg::Keep, Attrs::NONE);
+        s.put(x + w - 1, yy, "│", col, Bg::Keep, Attrs::NONE);
+    }
+    s.put(x, y + h + 1, &format!("╰{mid}╯"), col, Bg::Keep, Attrs::NONE);
+    if let Some(n) = name {
+        s.region(n, x, y, w, h + 2);
+    }
+}
+
+/// A plain outline card.
+pub fn outline(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&str>) {
+    card(s, x, y, w, h, None, None, None, name);
+}
+
+/// Focus on a row inside an outline: that row's two │ in the focus-ring colour.
+pub fn side_focus(s: &mut Screen, x: i32, y: i32, w: i32) {
+    let ring = s.fgc(Tok::FocusRing, None);
+    s.put(x, y, "│", ring, Bg::Keep, Attrs::NONE);
+    s.put(x + w - 1, y, "│", ring, Bg::Keep, Attrs::NONE);
+}
+
+/// A horizontal rule.
+pub fn hline(s: &mut Screen, x: i32, y: i32, w: i32, tok: Tok, ch: &str) {
+    let c = s.fgc(tok, s.bg_at(x, y));
+    s.put(x, y, &ch.repeat(w.max(0) as usize), c, Bg::Keep, Attrs::NONE);
+}
+
+/// A scroll bar: ┃ for the visible part, │ for the rest.
+pub fn scrollbar(s: &mut Screen, x: i32, y: i32, h: i32, start: i32, size: i32) {
+    for i in 0..h {
+        let on = start <= i && i < start + size;
+        let c = s.fgc(if on { Tok::FgSubtle } else { Tok::LineSoft }, None);
+        s.put(x, y + i, if on { "┃" } else { "│" }, c, Bg::Keep, Attrs::NONE);
+    }
+}
+
+// ---------- pills ----------
+
+/// The focus ring around the one-row span x0..=x1: thin half circles in the cells left and right, ▁ along the
+/// bottom of the row above and ▔ along the top of the row below. Without round glyphs: ▕ ▏ for the sides.
+pub fn ring_around(s: &mut Screen, x0: i32, x1: i32, y: i32) {
+    let ring = s.fgc(Tok::FocusRing, None);
+    let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
+    let b = s.bg_at(x0 - 1, y);
+    s.put(x0 - 1, y, l, ring, Bg::Set(b), Attrs::NONE);
+    let b = s.bg_at(x1 + 1, y);
+    s.put(x1 + 1, y, r, ring, Bg::Set(b), Attrs::NONE);
+    for cx in x0..=x1 {
+        let b = s.bg_at(cx, y - 1);
+        s.put(cx, y - 1, "▁", ring, Bg::Set(b), Attrs::NONE);
+        let b = s.bg_at(cx, y + 1);
+        s.put(cx, y + 1, "▔", ring, Bg::Set(b), Attrs::NONE);
+    }
+}
+
+/// A pill: a cap, the spans on the fill, a cap. The caps are glyphs in the fill's colour over the background.
+/// `rev`: reverse video instead of a fill (16 colours). No fill and not `rev`: a ghost, same width, no caps.
+/// Focused: a ring around it, taking the cell left and right and the rows above and below. Returns its width.
+pub fn pill(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    spans: &[Span],
+    fill: Option<Color>,
+    focused: bool,
+    rev: bool,
+    name: Option<&str>,
+    pad: bool,
+) -> i32 {
+    let under = s.bg_at(x, y);
+    let (lc, rc) = if s.round { ROUND } else { HALF };
+    let padding = [span(" ", None, Attrs::NONE)];
+    let inner: Vec<&Span> =
+        if pad { padding.iter().chain(spans.iter()).chain(padding.iter()).collect() } else { spans.iter().collect() };
+    let n: i32 = inner.iter().map(|(t, _, _)| width(t)).sum();
+    let has = fill.is_some() || rev;
+    let cap = if rev { None } else { fill };
+    if has {
+        s.put(x, y, lc, cap, Bg::Set(under), Attrs::NONE);
+    }
+    let mut cx = x + 1;
+    for (t, fg, attrs) in inner {
+        let a = if rev { attrs.with(Attrs::REVERSE) } else { *attrs };
+        let bg = if fill.is_some() && !rev { Bg::Set(fill) } else { Bg::Keep };
+        cx += s.put(cx, y, t, *fg, bg, a);
+    }
+    if has {
+        s.put(cx, y, rc, cap, Bg::Set(under), Attrs::NONE);
+    }
+    if focused {
+        ring_around(s, x, x + n + 1, y);
+    }
+    if let Some(nm) = name {
+        s.region(nm, x, y, n + 2, 1);
+    }
+    n + 2
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyVariant {
+    Primary,
+    Accent,
+    Secondary,
+    Ghost,
+    Danger,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyState {
+    Default,
+    Focused,
+    Pressed,
+    Disabled,
+}
+
+/// A key (button) as a pill. Pressed: the pressed overlay on the fill; disabled: a quiet fill with disabled text.
+/// 16 colours: filled keys in reverse video, secondary on ANSI 8.
+pub fn key(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    label: &str,
+    variant: KeyVariant,
+    state: KeyState,
+    icon: &str,
+    name: Option<&str>,
+) -> i32 {
+    use KeyVariant::*;
+    let text = if icon.is_empty() { label.to_owned() } else { format!("{icon} {label}") };
+    let under = s.bg_at(x, y);
+    let (mut fill_tok, fg_tok) = match variant {
+        Primary => (Some(Tok::Ink), Tok::OnInk),
+        Accent => (Some(Tok::Accent), Tok::FgOnAccent),
+        Secondary => (Some(Tok::KeyTop), Tok::Fg),
+        Ghost => (None, Tok::FgMuted),
+        Danger => (Some(Tok::DangerSolid), Tok::FgOnAccent),
+    };
+    let focused = state == KeyState::Focused;
+    let bold = if variant != Ghost { Attrs::BOLD } else { Attrs::NONE };
+    if s.is16() {
+        return match (state, variant) {
+            (KeyState::Disabled, _) => {
+                pill(s, x, y, &[span(text, ansi(8), Attrs::NONE)], None, false, false, name, true)
+            }
+            (_, Primary | Accent | Danger) => pill(s, x, y, &[span(text, None, bold)], None, focused, true, name, true),
+            (_, Secondary) => pill(s, x, y, &[span(text, ansi(15), bold)], ansi(8), focused, false, name, true),
+            (_, Ghost) => {
+                let a = if focused { Attrs::UNDERLINE } else { Attrs::NONE };
+                pill(s, x, y, &[span(text, None, a)], None, focused, false, name, true)
+            }
+        };
+    }
+    if fill_tok.is_some() && !dark(s) && variant == Secondary {
+        fill_tok = Some(Tok::Well);
+    }
+    let (fill, fg);
+    if state == KeyState::Disabled {
+        fill = fill_tok.and_then(|_| s.tok(Tok::LineSoft, under));
+        fg = s.tok(Tok::FgDisabled, fill.or(under));
+    } else {
+        let mut f = fill_tok.and_then(|t| s.tok(t, under));
+        if state == KeyState::Pressed {
+            f = if f.is_some() && matches!(variant, Primary | Accent | Danger) {
+                s.mix(s.tok(Tok::Canvas, None), f, 0.18)
+            } else {
+                s.tok(Tok::Pressed, f.or(under))
+            };
+        }
+        fill = f;
+        fg = if variant == Ghost && matches!(state, KeyState::Focused | KeyState::Pressed) {
+            s.tok(Tok::Fg, fill.or(under))
+        } else {
+            s.tok(fg_tok, fill.or(under))
+        };
+    }
+    pill(s, x, y, &[span(text, fg, bold)], fill, focused, false, name, true)
+}
+
+/// A badge's colour family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Accent,
+    Success,
+    Warning,
+    Danger,
+    Info,
+    Neutral,
+}
+
+impl Tone {
+    /// (tint fill, text) tokens.
+    pub fn toks(self) -> (Tok, Tok) {
+        match self {
+            Tone::Accent => (Tok::AccentTint, Tok::AccentFg),
+            Tone::Success => (Tok::SuccessTint, Tok::SuccessFg),
+            Tone::Warning => (Tok::WarningTint, Tok::WarningFg),
+            Tone::Danger => (Tok::DangerTint, Tok::DangerFg),
+            Tone::Info => (Tok::InfoTint, Tok::InfoFg),
+            Tone::Neutral => (Tok::Selected, Tok::FgMuted),
+        }
+    }
+
+    /// The tone's solid colour token (an icon, a 16-colour outline).
+    pub fn solid(self) -> Tok {
+        match self {
+            Tone::Accent => Tok::Accent,
+            Tone::Success => Tok::Success,
+            Tone::Warning => Tok::Warning,
+            Tone::Danger => Tok::Danger,
+            Tone::Info => Tok::Info,
+            Tone::Neutral => Tok::FgMuted,
+        }
+    }
+}
+
+/// A soft badge: a tint pill with the tone's text. 16 colours: the tone's colour, no fill.
+pub fn badge(s: &mut Screen, x: i32, y: i32, label: &str, tone: Tone, icon: &str, name: Option<&str>) -> i32 {
+    let text = if icon.is_empty() { label.to_owned() } else { format!("{icon} {label}") };
+    let (tint_tok, fg_tok) = tone.toks();
+    if s.is16() {
+        let col = if tone == Tone::Neutral { ansi(8) } else { ansi(fg_tok.ansi().unwrap_or(7)) };
+        return pill(s, x, y, &[span(text, col, Attrs::NONE)], None, false, false, name, false);
+    }
+    let tint = s.tok(tint_tok, s.bg_at(x, y));
+    let fg = s.tok(fg_tok, tint);
+    pill(s, x, y, &[span(text, fg, Attrs::NONE)], tint, false, false, name, false)
+}
+
+/// A neutral chip: icon in subtle, label in fg, an optional detail and × to remove.
+pub fn tag(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    label: &str,
+    icon: &str,
+    remove: bool,
+    name: Option<&str>,
+    focused: bool,
+    detail: &str,
+) -> i32 {
+    let mut parts: Vec<(String, Tok)> = Vec::new();
+    if !icon.is_empty() {
+        parts.push((format!("{icon} "), Tok::FgSubtle));
+    }
+    parts.push((label.to_owned(), Tok::Fg));
+    if !detail.is_empty() {
+        parts.push((format!("  {detail}"), Tok::FgSubtle));
+    }
+    if remove {
+        parts.push(("  ×".to_owned(), Tok::FgSubtle));
+    }
+    if s.is16() {
+        let spans: Vec<Span> =
+            parts.into_iter().map(|(t, k)| span(t, ansi(if k == Tok::Fg { 15 } else { 7 }), Attrs::NONE)).collect();
+        return pill(s, x, y, &spans, ansi(8), focused, false, name, false);
+    }
+    let fill = s.tok(Tok::Field, s.bg_at(x, y));
+    let spans: Vec<Span> = parts.into_iter().map(|(t, k)| span(t, s.tok(k, fill), Attrs::NONE)).collect();
+    pill(s, x, y, &spans, fill, focused, false, name, false)
+}
+
+/// A segmented control: a well pill holding one segment per option, the picked one raised (a lighter fill, bold).
+/// A gap cell sits around each segment, where the focus ring's sides go. 16 colours: the picked one reversed.
+pub fn segmented(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    options: &[(&str, &str)],
+    selected: Option<usize>,
+    focused: Option<usize>,
+    name: Option<&str>,
+    disabled: bool,
+) -> i32 {
+    let under = s.bg_at(x, y);
+    let (mut lc, mut rc) = if s.round { ROUND } else { HALF };
+    let well = if s.is16() { None } else { s.tok(Tok::Well, under) };
+    let raised = if s.is16() {
+        None
+    } else if dark(s) {
+        s.tok(Tok::Dialog, well)
+    } else {
+        s.tok(Tok::Surface, well)
+    };
+    let track = well;
+    if track.is_none() {
+        (lc, rc) = (" ", " ");
+    }
+    let mut cx = x;
+    s.put(cx, y, lc, track, Bg::Set(under), Attrs::NONE);
+    cx += 1;
+    for (i, (label, icon)) in options.iter().enumerate() {
+        let text = if icon.is_empty() { (*label).to_owned() } else { format!("{icon} {label}") };
+        let on = selected == Some(i);
+        let foc = focused == Some(i);
+        s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
+        cx += 1;
+        if on {
+            if s.is16() {
+                cx += pill(s, cx, y, &[span(text, None, Attrs::BOLD)], None, foc, true, None, false);
+            } else {
+                let fg = s.tok(Tok::Fg, raised);
+                cx += pill(s, cx, y, &[span(text, fg, Attrs::BOLD)], raised, foc, false, None, false);
+            }
+        } else {
+            let fg = if s.is16() {
+                ansi(7)
+            } else if disabled {
+                s.fgc(Tok::FgDisabled, None)
+            } else {
+                s.fgc(Tok::FgMuted, track)
+            };
+            let tw = width(&text);
+            s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
+            s.put(cx + 1, y, &text, fg, Bg::Set(track), Attrs::NONE);
+            s.put(cx + 1 + tw, y, " ", None, Bg::Set(track), Attrs::NONE);
+            if foc {
+                ring_around(s, cx, cx + tw + 1, y);
+            }
+            cx += tw + 2;
+        }
+    }
+    s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
+    cx += 1;
+    s.put(cx, y, rc, track, Bg::Set(under), Attrs::NONE);
+    cx += 1;
+    if let Some(n) = name {
+        s.region(n, x, y, cx - x, 1);
+    }
+    cx - x
+}
+
+/// The columns a segmented control takes.
+pub fn segmented_width(options: &[(&str, &str)]) -> i32 {
+    2 + options.iter().map(|(l, i)| 3 + width(l) + if i.is_empty() { 0 } else { width(i) + 1 }).sum::<i32>() + 1
+}
+
+// ---------- fields ----------
+
+/// A text field or text area: a rounded outline with the label in its top border, `rows` text rows inside.
+/// Focused: outline and label in the focus-ring colour. Returns its height (rows + 2).
+#[derive(Clone, Debug, Default)]
+pub struct FieldView<'a> {
+    pub value: &'a str,
+    pub placeholder: &'a str,
+    pub label: &'a str,
+    pub focused: bool,
+    pub cursor: bool,
+    /// Rows of text (1 for a field); 0 means 1.
+    pub rows: i32,
+    /// Where the cursor sits as (row, column) inside the text; `None` puts it after the text.
+    pub caret: Option<(i32, i32)>,
+    /// The first text row shown (a text area scrolled to its caret).
+    pub top: i32,
+}
+
+/// A field's text wrapped at `w` columns: each line's text and the char offset it starts at. Newlines start new
+/// lines; spaces where a line breaks are dropped. Always at least one line.
+pub fn wrap_field(value: &str, w: i32) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    let mut base = 0usize;
+    for para in value.split('\n') {
+        let chars: Vec<char> = para.chars().collect();
+        let mut line: Option<(usize, usize)> = None;
+        let mut i = 0;
+        let mut pushed = false;
+        while i < chars.len() {
+            if chars[i] == ' ' {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < chars.len() && chars[i] != ' ' {
+                i += 1;
+            }
+            match line {
+                None => line = Some((start, i)),
+                Some((ls, le)) => {
+                    let span: String = chars[ls..i].iter().collect();
+                    if width(&span) > w {
+                        out.push((chars[ls..le].iter().collect(), base + ls));
+                        pushed = true;
+                        line = Some((start, i));
+                    } else {
+                        line = Some((ls, i));
+                    }
+                }
+            }
+        }
+        match line {
+            Some((ls, le)) => out.push((chars[ls..le].iter().collect(), base + ls)),
+            None if !pushed => out.push((String::new(), base)),
+            None => {}
+        }
+        base += chars.len() + 1;
+    }
+    out
+}
+
+/// The (row, column) of char offset `caret` in [`wrap_field`]'s lines.
+pub fn caret_at(lines: &[(String, usize)], caret: usize) -> (i32, i32) {
+    let row = lines.iter().rposition(|(_, start)| *start <= caret).unwrap_or(0);
+    let (text, start) = &lines[row];
+    let n = (caret - start).min(text.chars().count());
+    (row as i32, width(&text.chars().take(n).collect::<String>()))
+}
+
+pub fn field(s: &mut Screen, x: i32, y: i32, w: i32, f: &FieldView, name: Option<&str>) -> i32 {
+    let rows = f.rows.max(1);
+    let h = rows + 2;
+    let under = s.bg_at(x, y);
+    let fill_tok = if dark(s) { Tok::Field } else { Tok::Well };
+    let fill = if s.is16() { None } else { s.tok(fill_tok, under) };
+    let ring = if f.focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, under) };
+    card(s, x, y, w, rows, fill.map(|_| fill_tok), None, ring, None);
+    if !f.label.is_empty() {
+        let c = if f.focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::FgMuted, None) };
+        s.put(x + 2, y, &format!(" {} ", f.label), c, Bg::Keep, Attrs::NONE);
+    }
+    let cur = cursor(s);
+    let (tx, ty, tw) = (x + 2, y + 1, w - 4);
+    if !f.value.is_empty() {
+        let all = wrap_field(f.value, tw);
+        let top = f.top.clamp(0, (all.len() as i32 - rows).max(0));
+        let lines: Vec<&String> = all.iter().skip(top as usize).take(rows as usize).map(|(l, _)| l).collect();
+        let c = s.fgc(Tok::Fg, fill);
+        for (r, line) in lines.iter().enumerate() {
+            s.put(tx, ty + r as i32, line, c, Bg::Keep, Attrs::NONE);
+        }
+        if f.cursor {
+            let (row, col) = f.caret.unwrap_or((all.len() as i32 - 1, width(all.last().map_or("", |l| &l.0))));
+            let (cx, cy) = (tx + col, ty + row - top);
+            let ch = s.cell(cx, cy).map_or(' ', |c| c.ch);
+            if ch == ' ' {
+                s.put(cx, cy, " ", None, Bg::Set(cur), Attrs::NONE);
+            } else {
+                s.put(cx, cy, &ch.to_string(), c, Bg::Keep, Attrs::REVERSE);
+            }
+        }
+    } else {
+        if f.cursor {
+            s.put(tx, ty, " ", None, Bg::Set(cur), Attrs::NONE);
+        }
+        let c = s.fgc(Tok::FgSubtle, fill);
+        s.put(tx + i32::from(f.cursor), ty, f.placeholder, c, Bg::Keep, Attrs::NONE);
+    }
+    if let Some(n) = name {
+        s.region(n, x, y, w, h);
+    }
+    h
+}
+
+/// A file drop zone in a terminal: a dashed outline that takes a pasted or dropped path.
+pub fn file_drop(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    title: &str,
+    hint: &str,
+    focused: bool,
+    name: Option<&str>,
+) -> i32 {
+    let h = 2;
+    let col = if focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, None) };
+    let mid = "┄".repeat((w - 2).max(0) as usize);
+    s.put(x, y, &format!("╭{mid}╮"), col, Bg::Keep, Attrs::NONE);
+    for i in 0..h {
+        s.put(x, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
+        s.put(x + w - 1, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
+    }
+    s.put(x, y + h + 1, &format!("╰{mid}╯"), col, Bg::Keep, Attrs::NONE);
+    let c = s.fgc(Tok::FgMuted, None);
+    s.put(x + 3, y + 1, "↑", c, Bg::Keep, Attrs::NONE);
+    let c = s.fgc(Tok::Fg, None);
+    s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD);
+    let c = s.fgc(Tok::FgMuted, None);
+    s.put(x + 5, y + 2, hint, c, Bg::Keep, Attrs::NONE);
+    let kx = x + w - 22;
+    let fill =
+        if s.is16() { ansi(8) } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, s.bg_at(kx, y + 1)) };
+    let c = s.fgc(Tok::Fg, None);
+    pill(s, kx, y + 1, &[span("⌘V", c, Attrs::NONE)], fill, false, false, None, false);
+    let c = s.fgc(Tok::FgSubtle, None);
+    s.put(kx + 5, y + 1, "paste a path", c, Bg::Keep, Attrs::NONE);
+    s.region(name.unwrap_or("drop"), x, y, w, h + 2);
+    h + 2
+}
+
+// ---------- callouts and code ----------
+
+/// A tinted callout: the tint with quadrant-notched corners (▗▄▖ above, ▝▀▘ below), the tone's icon, the title in
+/// the tone's text colour, then the text. 16 colours: a rounded outline in the tone's colour.
+pub fn inline_alert(s: &mut Screen, x: i32, y: i32, w: i32, tone: Tone, title: &str, text: &str, icon: &str) -> i32 {
+    let tl = wrap_runs(&md_runs(text), w - 7);
+    let h = 1 + tl.len() as i32;
+    let under = s.bg_at(x, y);
+    let (tint, tfg) = tone.toks();
+    if s.is16() {
+        card(s, x, y, w, h, None, None, tone.solid().ansi().map(Color::Ansi), None);
+    } else {
+        let f = s.tok(tint, under);
+        let mid = |c: &str| c.repeat((w - 2).max(0) as usize);
+        s.put(x, y, &format!("▗{}▖", mid("▄")), f, Bg::Set(under), Attrs::NONE);
+        s.fill(x, y + 1, w, h, f);
+        let b = s.bg_at(x, y + h + 1);
+        s.put(x, y + h + 1, &format!("▝{}▘", mid("▀")), f, Bg::Set(b), Attrs::NONE);
+    }
+    let c = s.fgc(tone.solid(), None);
+    s.put(x + 2, y + 1, icon, c, Bg::Keep, Attrs::NONE);
+    let c = s.fgc(tfg, None);
+    s.put(x + 4, y + 1, title, c, Bg::Keep, Attrs::BOLD);
+    for (i, line) in tl.iter().enumerate() {
+        let t: String = line.iter().map(|(t, k)| if *k == Run::Code { format!("`{t}`") } else { t.clone() }).collect();
+        md(s, x + 4, y + 2 + i as i32, w - 7, &t, Tok::Fg, false, false);
+    }
+    s.region("alert", x, y, w, h + 2);
+    h + 2
+}
+
+/// Rows an inline alert takes.
+pub fn inline_alert_rows(w: i32, text: &str) -> i32 {
+    wrap_runs(&md_runs(text), w - 7).len() as i32 + 3
+}
+
+/// A token's kind in a shell line of a code block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeTok {
+    Cmd,
+    Arg,
+    Flag,
+    Str,
+    Plain,
+}
+
+/// A code block: a rounded outline; a header row (caps label, language, Copy), a hairline, then the code.
+pub fn code_block(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    label: &str,
+    lang: &str,
+    lines: &[Vec<(String, CodeTok)>],
+    copy_state: KeyState,
+    prompt: bool,
+) -> i32 {
+    let h = 2 + lines.len() as i32;
+    outline(s, x, y, w, h, Some("code"));
+    caps(s, x + 3, y + 1, label, Tok::FgSubtle);
+    let c = s.fgc(Tok::FgSubtle, None);
+    s.put(x + 4 + width(label), y + 1, &format!("· {lang}"), c, Bg::Keep, Attrs::NONE);
+    key(s, x + w - 12, y + 1, "Copy", KeyVariant::Ghost, copy_state, "◫", Some("copy"));
+    let soft = s.fgc(if dark(s) { Tok::LineSoft } else { Tok::Line }, None);
+    s.put(x, y + 2, &format!("├{}┤", "─".repeat((w - 2).max(0) as usize)), soft, Bg::Keep, Attrs::NONE);
+    let edge = s.fgc(if dark(s) { Tok::Line } else { Tok::LineStrong }, None);
+    s.put(x, y + 2, "├", edge, Bg::Keep, Attrs::NONE);
+    s.put(x + w - 1, y + 2, "┤", edge, Bg::Keep, Attrs::NONE);
+    for (i, line) in lines.iter().enumerate() {
+        let ly = y + 3 + i as i32;
+        let mut cx = x + 3;
+        if prompt {
+            let c = s.fgc(Tok::FgSubtle, None);
+            cx += s.put(cx, ly, "$ ", c, Bg::Keep, Attrs::NONE);
+        }
+        for (t, kind) in line {
+            let tok = match kind {
+                CodeTok::Cmd => Tok::SynFunction,
+                CodeTok::Arg | CodeTok::Plain => Tok::Fg,
+                CodeTok::Flag => Tok::SynKeyword,
+                CodeTok::Str => Tok::SynString,
+            };
+            let c = s.fgc(tok, None);
+            cx += s.put(cx, ly, t, c, Bg::Keep, Attrs::NONE);
+        }
+    }
+    h + 2
+}
+
+// ---------- pane chrome (the renderer's own, not A2UI) ----------
+
+/// The bottom row: keys as keycaps and what they do, `right` aligned to the right edge.
+pub fn keybar(s: &mut Screen, y: i32, keys: &[(&str, &str)], right: &[(&str, &str)]) {
+    let panel = s.bgc(Tok::Panel, None);
+    let w = s.w;
+    s.put(0, y, &" ".repeat(w.max(0) as usize), None, Bg::Set(panel), Attrs::NONE);
+    let cap = if s.is16() { None } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, panel) };
+    let draw = |s: &mut Screen, mut cx: i32, items: &[(&str, &str)]| {
+        for (k, what) in items {
+            cx += if s.is16() {
+                pill(s, cx, y, &[span(*k, ansi(15), Attrs::NONE)], ansi(8), false, false, None, false)
+            } else {
+                let fg = s.tok(Tok::Fg, cap);
+                pill(s, cx, y, &[span(*k, fg, Attrs::NONE)], cap, false, false, None, false)
+            };
+            let c = s.fgc(Tok::FgSubtle, panel);
+            cx += s.put(cx, y, &format!(" {what}   "), c, Bg::Keep, Attrs::NONE);
+        }
+    };
+    draw(s, 1, keys);
+    let rw: i32 = right.iter().map(|(k, what)| width(k) + 2 + width(what) + 4).sum();
+    draw(s, w - rw, right);
+    s.region("keys", 0, y, w, 1);
+}
+
+/// bluedoc's feed header as one row: title, counts, and who listens with a live dot.
+pub fn header(s: &mut Screen, y: i32, x: i32, w: i32, title: &str, counts: &str, agent: &str, listening: bool) -> i32 {
+    let c = s.fgc(Tok::Fg, None);
+    s.put(x, y, title, c, Bg::Keep, Attrs::BOLD);
+    let cx = x + width(title) + 2;
+    let c = s.fgc(Tok::FgMuted, None);
+    s.put(cx, y, counts, c, Bg::Keep, Attrs::NONE);
+    let right = if listening { format!("{agent} is listening") } else { format!("{agent} isn't listening") };
+    let rx = x + w - width(&right) - 2;
+    let c = s.fgc(if listening { Tok::Live } else { Tok::FgDisabled }, None);
+    s.put(rx, y, "●", c, Bg::Keep, Attrs::NONE);
+    let c = s.fgc(Tok::FgSubtle, None);
+    s.put(rx + 2, y, &right, c, Bg::Keep, Attrs::NONE);
+    s.region("feed-header", x, y, w, 1);
+    1
+}
+
+/// The quoted sentence a card answers, in italic subtle text.
+pub fn anchor(s: &mut Screen, x: i32, y: i32, text: &str) -> i32 {
+    let w = s.w - x - 2;
+    md(s, x, y, w, &format!("“{text}”"), Tok::FgSubtle, false, true);
+    1
+}
+
+/// A card's state mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardStatus {
+    New,
+    Answered,
+    Sending,
+}
+
+/// What a card head draws to the left of its kind and time (a badge, typically).
+pub type RightBadge<'a> = &'a dyn Fn(&mut Screen, i32, i32);
+
+/// A card's head: status mark, title (bold), kind and time in capitals on the right, description in muted.
+pub fn card_head(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    title: &str,
+    desc: &str,
+    kind: &str,
+    when: &str,
+    status: CardStatus,
+    right_badge: Option<RightBadge>,
+) -> i32 {
+    let meta = !(kind.is_empty() && when.is_empty());
+    let rw = if meta { width(kind) + width(when) + 3 } else { 0 };
+    let bw = if right_badge.is_some() { 12 } else { 0 };
+    let (mark, tok) = match status {
+        CardStatus::New => ("◌", Tok::FgSubtle),
+        CardStatus::Answered => ("✓", Tok::Success),
+        CardStatus::Sending => ("◌", Tok::Accent),
+    };
+    let c = s.fgc(tok, None);
+    s.put(x, y, mark, c, Bg::Keep, Attrs::BOLD);
+    let tl = md(s, x + 2, y, w - 2 - rw - bw, title, Tok::Fg, true, false);
+    if meta {
+        caps(s, x + w - rw + 1, y, &format!("{kind} · {when}"), Tok::FgSubtle);
+    }
+    if let Some(b) = right_badge {
+        b(s, x + w - rw - 11, y);
+    }
+    let dl = if desc.is_empty() { 0 } else { md(s, x + 2, y + tl, w - 2, desc, Tok::FgMuted, false, false) };
+    tl + dl
+}
+
+/// Rows `card_head` takes.
+pub fn card_head_rows(w: i32, title: &str, desc: &str, kind: &str, when: &str, badge: bool) -> i32 {
+    let rw = if kind.is_empty() && when.is_empty() { 0 } else { width(kind) + width(when) + 3 };
+    md_rows(title, w - 2 - rw - if badge { 12 } else { 0 }) + if desc.is_empty() { 0 } else { md_rows(desc, w - 2) }
+}
+
+/// A card whose height is its body's: the body runs once on a scratch grid to measure, then for real. One padding
+/// row above and below, three columns each side. `body(screen, x, y, w)` returns the row after it.
+pub fn framed(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    name: &str,
+    body: &dyn Fn(&mut Screen, i32, i32, i32) -> i32,
+) -> i32 {
+    let mut scratch = s.scratch(s.w, 200);
+    let h = body(&mut scratch, x + 3, 2, w - 6) - 2;
+    outline(s, x, y, w, h + 2, Some(name));
+    body(s, x + 3, y + 2, w - 6);
+    h + 4
+}
+
+/// An answered card folded to one row: ✓, its title, the answer as a success pill, kind and time.
+pub fn collapsed(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    w: i32,
+    title: &str,
+    answer: &str,
+    kind: &str,
+    when: &str,
+    name: &str,
+) -> i32 {
+    outline(s, x, y, w, 1, Some(name));
+    let c = s.fgc(Tok::Success, None);
+    s.put(x + 3, y + 1, "✓", c, Bg::Keep, Attrs::BOLD);
+    let c = s.fgc(Tok::Fg, None);
+    let cx = x + 5 + s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD) + 2;
+    badge(s, cx, y + 1, answer, Tone::Success, "✓", Some(&format!("{name}-answer")));
+    caps(s, x + w - width(kind) - width(when) - 6, y + 1, &format!("{kind} · {when}"), Tok::FgSubtle);
+    3
+}
+
+/// bluedoc's compose surface: its text area, then Send and Open in browser, and a note on the right.
+pub fn composer(s: &mut Screen, x: i32, y: i32, w: i32, agent: &str, note: &str, focused: bool) -> i32 {
+    let placeholder = format!("Message {agent}");
+    let f = FieldView { placeholder: &placeholder, focused, cursor: focused, ..Default::default() };
+    field(s, x + 1, y, w - 2, &f, Some("composer"));
+    let mut cx = x + 1;
+    cx += key(s, cx, y + 3, "Send", KeyVariant::Primary, KeyState::Default, "➜", Some("send")) + 2;
+    key(s, cx, y + 3, "Open in browser", KeyVariant::Ghost, KeyState::Default, "⊕", Some("browser"));
+    if !note.is_empty() {
+        let c = s.fgc(Tok::FgSubtle, None);
+        s.put(x + w - width(note) - 1, y + 3, note, c, Bg::Keep, Attrs::NONE);
+    }
+    4
+}
+
+// ---------- Question ----------
+
+/// One option of a Question.
+#[derive(Clone, Debug, Default)]
+pub struct QOption {
+    pub id: String,
+    pub label: String,
+    pub recommended: bool,
+    pub description: String,
+    pub pros: Vec<String>,
+    pub cons: Vec<String>,
+    pub effort: String,
+}
+
+/// What HorizonUI's Question shows: head, options, Other, Tell me more, the status line and the answer key.
+#[derive(Clone, Debug)]
+pub struct QuestionView {
+    pub title: String,
+    pub description: String,
+    pub kind: String,
+    pub when: String,
+    pub status: CardStatus,
+    pub options: Vec<QOption>,
+    /// Picked option ids ("other", "more" included).
+    pub value: Vec<String>,
+    /// The focused part: an option id, "other", "more" or "key".
+    pub focus: Option<String>,
+    /// The option whose details are open.
+    pub open: Option<String>,
+    pub allow_other: bool,
+    pub allow_more: bool,
+    pub other_text: String,
+    pub multiple: bool,
+    pub status_line: String,
+    pub key_label: String,
+    /// Draw the answer key (false when the host draws its own).
+    pub show_key: bool,
+}
+
+impl Default for QuestionView {
+    fn default() -> Self {
+        QuestionView {
+            title: String::new(),
+            description: String::new(),
+            kind: "options".into(),
+            when: "now".into(),
+            status: CardStatus::New,
+            options: Vec::new(),
+            value: Vec::new(),
+            focus: None,
+            open: None,
+            allow_other: true,
+            allow_more: true,
+            other_text: String::new(),
+            multiple: false,
+            status_line: "1 picked · not sent yet".into(),
+            key_label: "Answer".into(),
+            show_key: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QRow {
+    Opt,
+    Desc,
+    Panel,
+    Foot,
+    Pad,
+    Other,
+}
+
+fn py_prefix(s: &str, end: i32) -> String {
+    let n = s.chars().count() as i32;
+    let end = if end < 0 { (n + end).max(0) } else { end.min(n) };
+    s.chars().take(end as usize).collect()
+}
+
+impl QuestionView {
+    fn rows(&self, w: i32) -> Vec<(QRow, Option<usize>, i32, bool)> {
+        let inner = w - 2;
+        let pw = inner - 6;
+        let col = (pw - 6).div_euclid(2);
+        let picked = |id: &str| self.value.iter().any(|v| v == id);
+        let mut rows = Vec::new();
+        for (i, o) in self.options.iter().enumerate() {
+            let tinted = picked(&o.id);
+            rows.push((QRow::Opt, Some(i), 1, tinted));
+            if self.open.as_deref() == Some(o.id.as_str()) {
+                if !o.description.is_empty() {
+                    rows.push((QRow::Desc, Some(i), md_rows(&o.description, inner - 6), tinted));
+                }
+                if !o.pros.is_empty() || !o.cons.is_empty() {
+                    let n = [&o.pros, &o.cons]
+                        .iter()
+                        .map(|list| list.iter().map(|t| wrap_plain(t, col - 2).len() as i32).sum::<i32>())
+                        .max()
+                        .unwrap_or(0);
+                    rows.push((QRow::Panel, Some(i), n + 3, tinted));
+                }
+                if !o.effort.is_empty() {
+                    rows.push((QRow::Foot, Some(i), 1, tinted));
+                }
+                rows.push((QRow::Pad, Some(i), 1, tinted));
+            }
+        }
+        if self.allow_other {
+            rows.push((QRow::Other, None, 3, picked("other")));
+        }
+        rows
+    }
+
+    /// Rows the question takes at width `w`.
+    pub fn height(&self, w: i32) -> i32 {
+        let body: i32 = self.rows(w).iter().map(|r| r.2).sum();
+        let head = card_head_rows(w, &self.title, &self.description, &self.kind, &self.when, false);
+        head + 1 + body + 2 + if self.allow_more { 2 } else { 1 } + 1
+    }
+}
+
+/// HorizonUI's Question: the option rows in an outline (picked rows tinted, ◉/○, ✶ Recommended in the AI gradient,
+/// the open row's description, gains and costs and effort), Other with its field, Tell me more as a pill, then the
+/// status line and the answer key. Returns its height.
+pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32 {
+    let picked = |id: &str| q.value.iter().any(|v| v == id);
+    let focus = q.focus.as_deref();
+    let open = q.open.as_deref();
+    let inner = w - 2;
+    let pw = inner - 6;
+    let col = (pw - 6).div_euclid(2);
+    let rows = q.rows(w);
+    let body_h: i32 = rows.iter().map(|r| r.2).sum();
+    let total = q.height(w);
+    let head = card_head(s, x, y, w, &q.title, &q.description, &q.kind, &q.when, q.status, None);
+    let cy = y + head + 1;
+    outline(s, x, cy, w, body_h, Some("options"));
+    let surf = s.bg_at(x + 1, cy + 1);
+    let tint = if s.is16() { None } else { s.mix(s.tok(Tok::Accent, surf), surf, 0.07) };
+    let mut ry = cy + 1;
+    for (kind, oi, h, tinted) in rows {
+        if tinted && tint.is_some() {
+            s.fill(x + 1, ry, inner, h, tint);
+        }
+        let o = oi.map(|i| &q.options[i]);
+        match (kind, o) {
+            (QRow::Opt, Some(o)) => {
+                let on = picked(&o.id);
+                let is_open = open == Some(o.id.as_str());
+                if focus == Some(o.id.as_str()) {
+                    if !s.is16() && !on {
+                        let c = s.tok(Tok::Hover2, surf);
+                        s.fill(x + 1, ry, inner, 1, c);
+                    }
+                    side_focus(s, x, ry, w);
+                }
+                let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
+                s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
+                let c = s.fgc(Tok::Fg, None);
+                let mut cx = x + 4 + s.put(x + 4, ry, &o.label, c, Bg::Keep, Attrs::BOLD);
+                if o.recommended {
+                    cx += 2;
+                    cx += grad(s, cx, ry, "✶ Recommended", Attrs::NONE);
+                }
+                let right = x + w - 4 - if is_open && on { 11 } else { 0 };
+                if !o.description.is_empty() && !is_open {
+                    let room = right - (cx + 2) - 1;
+                    let d = &o.description;
+                    let d = if width(d) <= room { d.clone() } else { py_prefix(d, room - 1) + "…" };
+                    let c = s.fgc(Tok::FgMuted, None);
+                    s.put(cx + 2, ry, &d, c, Bg::Keep, Attrs::NONE);
+                }
+                if is_open && on && !q.multiple {
+                    let c = s.fgc(Tok::FgSubtle, None);
+                    s.put(x + w - 15, ry, "Your pick", c, Bg::Keep, Attrs::NONE);
+                }
+                let c = s.fgc(Tok::FgSubtle, None);
+                s.put(x + w - 4, ry, if is_open { "▴" } else { "▾" }, c, Bg::Keep, Attrs::NONE);
+                s.region(&format!("option-{}", o.id), x + 1, ry, inner, 1);
+            }
+            (QRow::Desc, Some(o)) => {
+                md(s, x + 4, ry, inner - 6, &o.description, Tok::Fg, false, false);
+            }
+            (QRow::Panel, Some(o)) => {
+                let px = x + 4;
+                card(s, px, ry, pw, h - 2, None, Some(Tok::LineSoft), None, Some("gains-costs"));
+                let cols = [(&o.pros, "Gains", "✓", Tok::Success), (&o.cons, "Costs", "—", Tok::FgSubtle)];
+                for (c, (list, label, mark, mtok)) in cols.into_iter().enumerate() {
+                    let cx = px + 3 + c as i32 * (col + 2);
+                    caps(s, cx, ry + 1, label, Tok::FgSubtle);
+                    let mut ly = ry + 2;
+                    for t in list {
+                        let mc = s.fgc(mtok, None);
+                        s.put(cx, ly, mark, mc, Bg::Keep, Attrs::NONE);
+                        for line in wrap_plain(t, col - 2) {
+                            let fc = s.fgc(Tok::Fg, None);
+                            s.put(cx + 2, ly, &line, fc, Bg::Keep, Attrs::NONE);
+                            ly += 1;
+                        }
+                    }
+                }
+            }
+            (QRow::Foot, Some(o)) => {
+                md(s, x + 4, ry, inner - 6, &o.effort, Tok::FgSubtle, false, false);
+            }
+            (QRow::Other, _) => {
+                let on = picked("other");
+                let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
+                s.put(
+                    x + 2,
+                    ry + 1,
+                    if on { "◉" } else { "○" },
+                    c,
+                    Bg::Keep,
+                    if on { Attrs::BOLD } else { Attrs::NONE },
+                );
+                let c = s.fgc(Tok::Fg, None);
+                s.put(x + 4, ry + 1, "Other", c, Bg::Keep, Attrs::BOLD);
+                let f = FieldView {
+                    value: &q.other_text,
+                    placeholder: "Your own answer",
+                    focused: focus == Some("other"),
+                    cursor: focus == Some("other"),
+                    ..Default::default()
+                };
+                field(s, x + 11, ry, inner - 12, &f, Some("other"));
+            }
+            _ => {}
+        }
+        ry += h;
+    }
+    ry = cy + body_h + 2;
+    if q.allow_more {
+        let more_on = picked("more");
+        let fill = if s.is16() { ansi(8) } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, None) };
+        let f = |s: &Screen, t: Tok| {
+            if s.is16() { ansi(if t == Tok::Fg { 15 } else { 7 }) } else { s.tok(t, fill) }
+        };
+        let spans = [
+            span(if more_on { "◉ " } else { "○ " }, f(s, Tok::FgSubtle), Attrs::NONE),
+            span("⋯ ", f(s, Tok::FgMuted), Attrs::NONE),
+            span("Tell me more", f(s, Tok::Fg), Attrs::BOLD),
+            span("  None of these yet: the agent answers before you pick.", f(s, Tok::FgMuted), Attrs::NONE),
+        ];
+        pill(s, x + 1, ry, &spans, fill, focus == Some("more"), false, Some("tell-me-more"), true);
+        ry += 2;
+    } else {
+        ry += 1;
+    }
+    let c = s.fgc(Tok::FgSubtle, None);
+    s.put(x + 1, ry, &q.status_line, c, Bg::Keep, Attrs::NONE);
+    if q.show_key {
+        let state = if focus == Some("key") { KeyState::Focused } else { KeyState::Default };
+        key(s, x + w - width(&q.key_label) - 4, ry, &q.key_label, KeyVariant::Primary, state, "", Some("answer"));
+    }
+    total
+}
+
+// ---------- point and ask ----------
+
+/// The ask field, opened on an element: a popover (overlay fill, outline in focus-ring), the element's label in
+/// the top border, one line of text, the keys in the bottom border.
+pub fn ask_box(s: &mut Screen, x: i32, y: i32, w: i32, about: &str, text: &str, caret: Option<i32>, name: &str) -> i32 {
+    let ring = s.fgc(Tok::FocusRing, None);
+    let fill = if s.is16() { None } else { Some(Tok::Overlay) };
+    card(s, x, y, w, 1, fill, None, ring, None);
+    s.put(x + 2, y, &format!(" Ask about {about} "), ring, Bg::Keep, Attrs::NONE);
+    let hint = " Enter asks · Esc cancels ";
+    let c = s.fgc(Tok::FgSubtle, None);
+    s.put(x + w - width(hint) - 2, y + 2, hint, c, Bg::Keep, Attrs::NONE);
+    let over = s.bg_at(x + 1, y + 1);
+    let cur = cursor(s);
+    if !text.is_empty() {
+        let c = s.fgc(Tok::Fg, over);
+        s.put(x + 2, y + 1, text, c, Bg::Keep, Attrs::NONE);
+        let col = caret.unwrap_or(width(text));
+        let ch = s.cell(x + 2 + col, y + 1).map_or(' ', |c| c.ch);
+        if col >= width(text) || ch == ' ' {
+            s.put(x + 2 + col, y + 1, " ", None, Bg::Set(cur), Attrs::NONE);
+        } else {
+            s.put(x + 2 + col, y + 1, &ch.to_string(), c, Bg::Keep, Attrs::REVERSE);
+        }
+    } else {
+        s.put(x + 2, y + 1, " ", None, Bg::Set(cur), Attrs::NONE);
+        let c = s.fgc(Tok::FgSubtle, over);
+        s.put(x + 3, y + 1, "What do you want to know about it?", c, Bg::Keep, Attrs::NONE);
+    }
+    s.region(name, x, y, w, 3);
+    3
+}
+
+/// Where an asked element's question stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskState {
+    Asked,
+    Sent,
+    Answered,
+}
+
+/// The marker an asked element keeps until the agent answers.
+pub fn ask_mark(s: &mut Screen, x: i32, y: i32, state: AskState, name: Option<&str>) -> i32 {
+    let (tone, icon, label) = match state {
+        AskState::Asked => (Tone::Accent, "?", "asked"),
+        AskState::Sent => (Tone::Neutral, "?", "sent"),
+        AskState::Answered => (Tone::Success, "✓", "answered"),
+    };
+    badge(s, x, y, label, tone, icon, name)
+}
+
+/// Width of an ask marker.
+pub fn ask_mark_width(state: AskState) -> i32 {
+    match state {
+        AskState::Asked => 9,
+        AskState::Sent => 8,
+        AskState::Answered => 12,
+    }
+}
+
+/// The text of a line of runs (re-exported for callers measuring wrapped text).
+pub fn joined(line: &crate::text::Line) -> String {
+    line_text(line)
+}

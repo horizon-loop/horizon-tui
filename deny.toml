@@ -1,0 +1,5 @@
+# cargo-deny: RustSec advisories only (`cargo deny check advisories`, the CI "Advisories" job). Vulnerabilities in any
+# crate of the locked graph fail the job; fix them with `cargo update -p <crate>`. Yanked crates warn.
+
+[advisories]
+yanked = "warn"

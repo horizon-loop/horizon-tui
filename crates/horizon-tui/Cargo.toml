@@ -1,0 +1,17 @@
+[package]
+name = "horizon-tui"
+description = "HorizonUI for terminals: the theme, the cell grid, and the widgets the approved designs draw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"
+terminal-colorsaurus = "1.0.3"
+unicode-width = "0.2"
+

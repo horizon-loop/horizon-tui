@@ -1,0 +1,258 @@
+//! What the terminal can draw: colour depth, light or dark, the pane's background, round caps, mouse and UTF-8,
+//! decided from the environment, command-line flags and the terminal's OSC 11 answer.
+
+use std::time::Duration;
+
+use crate::color::{Depth, Rgb, Scheme};
+use crate::theme::Tok;
+
+/// The environment variables capability detection reads. Empty values count as unset.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Env {
+    pub term: Option<String>,
+    pub term_program: Option<String>,
+    pub colorterm: Option<String>,
+    pub colorfgbg: Option<String>,
+    /// `NO_COLOR` is set and not empty.
+    pub no_color: bool,
+    /// `KITTY_WINDOW_ID` is set.
+    pub kitty_window_id: bool,
+    /// The first set of `LC_ALL`, `LC_CTYPE`, `LANG`.
+    pub locale: Option<String>,
+}
+
+impl Env {
+    pub fn from_process() -> Env {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Env {
+            term: var("TERM"),
+            term_program: var("TERM_PROGRAM"),
+            colorterm: var("COLORTERM"),
+            colorfgbg: var("COLORFGBG"),
+            no_color: var("NO_COLOR").is_some(),
+            kitty_window_id: var("KITTY_WINDOW_ID").is_some(),
+            locale: var("LC_ALL").or_else(|| var("LC_CTYPE")).or_else(|| var("LANG")),
+        }
+    }
+
+    fn term_is(&self, names: &[&str]) -> bool {
+        self.term.as_deref().is_some_and(|t| names.contains(&t))
+    }
+
+    fn term_program_is(&self, names: &[&str]) -> bool {
+        self.term_program.as_deref().is_some_and(|t| names.contains(&t))
+    }
+
+    fn dumb(&self) -> bool {
+        self.term.as_deref() == Some("dumb")
+    }
+}
+
+/// Command-line choices; `None` leaves the decision to detection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `--color`
+    pub color: Option<Depth>,
+    /// `--theme`
+    pub theme: Option<Scheme>,
+    /// `--caps`: `true` round, `false` half blocks.
+    pub round_caps: Option<bool>,
+    /// `--mouse`
+    pub mouse: Option<bool>,
+    /// `--ascii`: draw ASCII only.
+    pub ascii: bool,
+}
+
+/// Where a decision came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    Flag,
+    Osc11,
+    Colorfgbg,
+    Env,
+    Default,
+}
+
+impl Source {
+    fn name(self) -> &'static str {
+        match self {
+            Source::Flag => "flag",
+            Source::Osc11 => "osc11",
+            Source::Colorfgbg => "colorfgbg",
+            Source::Env => "env",
+            Source::Default => "default",
+        }
+    }
+}
+
+/// What a pane draws with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caps {
+    pub depth: Depth,
+    pub scheme: Scheme,
+    /// The pane's base: the reported background when it matches the scheme, else the scheme's default.
+    pub background: Rgb,
+    /// The terminal's OSC 11 answer, if it gave one.
+    pub background_reported: Option<Rgb>,
+    /// Where `background` (and, unless it is `Osc11` under a flag, `scheme`) came from.
+    pub background_source: Source,
+    pub round_caps: bool,
+    pub round_source: Source,
+    pub mouse: bool,
+    pub utf8: bool,
+    pub ascii: bool,
+}
+
+/// Terminals that draw 24-bit colour without saying so in `COLORTERM`.
+const TRUECOLOR_PROGRAMS: [&str; 4] = ["iTerm.app", "WezTerm", "ghostty", "vscode"];
+/// Terminals whose fonts draw the round cap glyphs (U+E0B4, U+E0B6) themselves.
+const ROUND_PROGRAMS: [&str; 2] = ["WezTerm", "ghostty"];
+const KNOWN_TERMS: [&str; 3] = ["xterm-kitty", "xterm-ghostty", "wezterm"];
+
+/// How long `query_background` waits for the terminal's answer.
+const QUERY_TIMEOUT: Duration = Duration::from_millis(150);
+
+impl Caps {
+    /// Decides from the environment, the flags and an OSC 11 answer (`None`: no answer). Pure.
+    pub fn decide(env: &Env, opts: &Options, osc11: Option<Rgb>) -> Caps {
+        let depth = opts.color.unwrap_or_else(|| depth_from_env(env));
+
+        let (scheme, scheme_source) = match (opts.theme, osc11, colorfgbg_scheme(env)) {
+            (Some(s), _, _) => (s, Source::Flag),
+            (None, Some(bg), _) => (scheme_of(bg), Source::Osc11),
+            (None, None, Some(s)) => (s, Source::Colorfgbg),
+            (None, None, None) => (Scheme::Dark, Source::Default),
+        };
+        // A reported colour of the other scheme (a `--theme` against the terminal) would put the tokens on the
+        // wrong side, so the pane takes the scheme's default then.
+        let (background, background_source) = match osc11 {
+            Some(bg) if scheme_of(bg) == scheme => (bg, Source::Osc11),
+            _ => (default_background(scheme), scheme_source),
+        };
+
+        let (round_caps, round_source) = match opts.round_caps {
+            Some(r) => (r, Source::Flag),
+            None if env.term_program_is(&ROUND_PROGRAMS) || env.term_is(&KNOWN_TERMS) || env.kitty_window_id => {
+                (true, Source::Env)
+            }
+            None => (false, Source::Default),
+        };
+
+        let utf8 = !opts.ascii
+            && env.locale.as_deref().is_some_and(|l| {
+                let l = l.to_ascii_lowercase();
+                l.contains("utf-8") || l.contains("utf8")
+            });
+
+        Caps {
+            depth,
+            scheme,
+            background,
+            background_reported: osc11,
+            background_source,
+            round_caps,
+            round_source,
+            mouse: opts.mouse.unwrap_or(true),
+            utf8,
+            ascii: opts.ascii,
+        }
+    }
+
+    /// Asks the terminal for its background (OSC 11) through `/dev/tty`, waiting at most 150 ms. `None` on any
+    /// error, and without asking under `NO_COLOR` or `TERM=dumb`. Run it before the app reads terminal events.
+    pub fn query_background() -> Option<Rgb> {
+        let env = Env::from_process();
+        if env.no_color || env.dumb() {
+            return None;
+        }
+        let mut options = terminal_colorsaurus::QueryOptions::default();
+        options.timeout = QUERY_TIMEOUT;
+        let (r, g, b) = terminal_colorsaurus::background_color(options).ok()?.scale_to_8bit();
+        Some(Rgb(r, g, b))
+    }
+
+    /// The `--probe` report: one JSON object of the decisions and the raw `TERM`, `TERM_PROGRAM`, `COLORTERM`.
+    pub fn to_json(&self, env: &Env) -> String {
+        let depth = match self.depth {
+            Depth::TrueColor => "truecolor",
+            Depth::Ansi256 => "256",
+            Depth::Ansi16 => "16",
+        };
+        let scheme = match self.scheme {
+            Scheme::Dark => "dark",
+            Scheme::Light => "light",
+        };
+        let reported = self.background_reported.map(|c| json_str(&c.hex()));
+        let opt = |v: &Option<String>| v.as_deref().map(json_str);
+        format!(
+            "{{\"depth\":\"{depth}\",\"scheme\":\"{scheme}\",\"background\":\"{}\",\"backgroundReported\":{},\
+             \"backgroundSource\":\"{}\",\"roundCaps\":{},\"roundSource\":\"{}\",\"mouse\":{},\"utf8\":{},\
+             \"ascii\":{},\"term\":{},\"termProgram\":{},\"colorterm\":{}}}",
+            self.background.hex(),
+            reported.as_deref().unwrap_or("null"),
+            self.background_source.name(),
+            self.round_caps,
+            self.round_source.name(),
+            self.mouse,
+            self.utf8,
+            self.ascii,
+            opt(&env.term).as_deref().unwrap_or("null"),
+            opt(&env.term_program).as_deref().unwrap_or("null"),
+            opt(&env.colorterm).as_deref().unwrap_or("null"),
+        )
+    }
+}
+
+fn depth_from_env(env: &Env) -> Depth {
+    if env.no_color || env.dumb() {
+        return Depth::Ansi16;
+    }
+    let colorterm = env.colorterm.as_deref().unwrap_or("");
+    if colorterm.eq_ignore_ascii_case("truecolor") || colorterm.eq_ignore_ascii_case("24bit") {
+        return Depth::TrueColor;
+    }
+    if env.term_program_is(&TRUECOLOR_PROGRAMS) || env.term_is(&KNOWN_TERMS) {
+        return Depth::TrueColor;
+    }
+    if env.term.as_deref().is_some_and(|t| t.contains("256color")) {
+        return Depth::Ansi256;
+    }
+    Depth::Ansi16
+}
+
+/// `COLORFGBG` is `fg;bg` or `fg;x;bg`; a background of 7 or 15 is light, 0-6 or 8 dark, anything else says nothing.
+fn colorfgbg_scheme(env: &Env) -> Option<Scheme> {
+    let bg = env.colorfgbg.as_deref()?.rsplit(';').next()?;
+    match bg.trim().parse::<u8>().ok()? {
+        7 | 15 => Some(Scheme::Light),
+        0..=6 | 8 => Some(Scheme::Dark),
+        _ => None,
+    }
+}
+
+fn scheme_of(bg: Rgb) -> Scheme {
+    if bg.luminance() > 0.5 { Scheme::Light } else { Scheme::Dark }
+}
+
+/// The background a scheme's panes assume when the terminal does not report one.
+fn default_background(scheme: Scheme) -> Rgb {
+    match scheme {
+        Scheme::Dark => Tok::Canvas.value(scheme).rgb,
+        Scheme::Light => Tok::Surface.value(scheme).rgb,
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}

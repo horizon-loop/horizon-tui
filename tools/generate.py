@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Generate horizon-tui's terminal theme from HorizonUI's design tokens.
+
+Stdlib only. Run from anywhere:
+
+    python3 tools/generate.py [--web <horizon-ui>] [--native <horizon-native>] [--check]
+
+Reads HorizonUI's colour tokens (OKLCH, dark and light): `--web` (default `../horizon-ui` next to this repo) when that
+checkout exists, refreshing the copy in `tools/tokens.json`; otherwise that copy. Writes
+`crates/horizon-tui/src/theme.rs`: per token and scheme its sRGB value and alpha, the nearest xterm-256 entry, and the
+token's role at 16 colours (an ANSI index, or the terminal's default colour).
+
+The OKLCH to sRGB conversion is horizon-native's (`tokens/generate.py`, `lch_to_srgb`), the one every HorizonUI port
+uses; it is copied below so CI needs no other checkout. With `--native` (default `../horizon-native`) present, every
+token is also converted with horizon-native's own function and must come out the same.
+
+`--check` writes nothing and fails when theme.rs or the tokens copy is stale.
+"""
+import argparse
+import importlib.util
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COPY = ROOT / "tools" / "tokens.json"
+THEME = ROOT / "crates" / "horizon-tui" / "src" / "theme.rs"
+OKLCH = re.compile(r"oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)\s*(?:/\s*([\d.]+%?))?\s*\)")
+
+# Each token's role at 16 colours, as the approved design screens draw it: an ANSI index (0-15), or absent for the
+# terminal's default foreground. Fills draw nothing at 16 colours.
+ANSI = {
+    "fg-subtle": 8, "fg-disabled": 8, "line": 8, "line-soft": 8, "line-strong": 8, "focus-ring": 12,
+    "accent": 4, "accent-fg": 12, "success": 2, "success-fg": 2, "warning": 3, "warning-fg": 3, "danger": 1,
+    "danger-fg": 1, "info": 6, "info-fg": 6, "live": 2, "syn-function": 6, "syn-string": 2, "syn-operator": 8,
+    "syn-comment": 8, "syn-keyword": 5, "ai-text-1": 13, "ai-text-2": 13, "ai-text-3": 13,
+}
+
+
+def lch_to_srgb(lch):
+    """(r, g, b, a) in 0..1 from an OKLCH tuple (L 0..1, C, H degrees, A). horizon-native's, unchanged."""
+    L, C, H, A = lch
+    H = math.radians(H)
+    a, b = C * math.cos(H), C * math.sin(H)
+    l_ = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    lin = (
+        4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    )
+
+    def enc(x):
+        x = min(max(x, 0.0), 1.0)
+        return 12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
+
+    r, g, bl = (enc(v) for v in lin)
+    return r, g, bl, A
+
+
+def parse(text):
+    m = OKLCH.fullmatch(text.strip())
+    if not m:
+        raise SystemExit(f"not an oklch colour: {text}")
+    a = m[4]
+    alpha = 1.0 if a is None else (float(a[:-1]) / 100 if a.endswith("%") else float(a))
+    return float(m[1]) / 100, float(m[2]), float(m[3]), alpha
+
+
+def rgb8(lch, convert=lch_to_srgb):
+    r, g, b, a = convert(lch)
+    return round(r * 255), round(g * 255), round(b * 255), a
+
+
+# ---------- xterm-256 (the same nearest-colour rule as color.rs: OKLab distance, entries 16-255) ----------
+
+
+def _lin(c):
+    c /= 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def oklab(rgb):
+    r, g, b = (_lin(v) for v in rgb)
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def xterm():
+    lv = [0, 95, 135, 175, 215, 255]
+    out = [(16 + 36 * r + 6 * g + b, (lv[r], lv[g], lv[b])) for r in range(6) for g in range(6) for b in range(6)]
+    out += [(232 + i, (8 + 10 * i,) * 3) for i in range(24)]
+    return [(i, rgb, oklab(rgb)) for i, rgb in out]
+
+
+XTERM = xterm()
+
+
+def nearest(rgb):
+    p = oklab(rgb)
+    return min(XTERM, key=lambda e: sum((p[k] - e[2][k]) ** 2 for k in range(3)))[0]
+
+
+def over(fg, bg, t):
+    """fg over bg at opacity t, as CSS composites in sRGB (color.rs `mix`)."""
+    return tuple(round(bg[i] + (fg[i] - bg[i]) * t) for i in range(3))
+
+
+# ---------- output ----------
+
+
+def camel(name):
+    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[-_]", name))
+
+
+def theme_rs(colors):
+    conv = {c["name"]: {s: rgb8(parse(c[s])) for s in ("dark", "light")} for c in colors}
+    # the background an alpha token's xterm entry is taken over: the scheme's default terminal background
+    base = {"dark": conv["canvas"]["dark"][:3], "light": conv["surface"]["light"][:3]}
+    L = ["// Generated by tools/generate.py from HorizonUI's src/tokens/tokens.json. Do not edit.", "",
+         "use crate::color::{Rgb, Scheme};", "",
+         "/// A HorizonUI colour token.", "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]", "pub enum Tok {"]
+    for c in colors:
+        L.append(f"    /// `--color-hz-{c['name']}`" if c.get("cssVar") else f"    /// `{c['name']}`")
+        L.append(f"    {camel(c['name'])},")
+    L += ["}", "", "/// One scheme's value of a token: sRGB, its alpha, and the nearest xterm-256 entry (alpha tokens over",
+          "/// the scheme's default background).", "#[derive(Clone, Copy, Debug, PartialEq)]",
+          "pub struct Value {", "    pub rgb: Rgb,", "    pub alpha: f64,", "    pub xterm: u8,", "}", "",
+          "impl Tok {", f"    pub const ALL: [Tok; {len(colors)}] = ["]
+    L += [f"        Tok::{camel(c['name'])}," for c in colors]
+    L += ["    ];", "", "    /// The token's name in tokens.json.", "    pub const fn name(self) -> &'static str {",
+          "        match self {"]
+    L += [f"            Tok::{camel(c['name'])} => \"{c['name']}\"," for c in colors]
+    L += ["        }", "    }", "", "    pub fn from_name(name: &str) -> Option<Tok> {",
+          "        Tok::ALL.into_iter().find(|t| t.name() == name)", "    }", "",
+          "    /// The token's value in a scheme.", "    pub const fn value(self, scheme: Scheme) -> Value {",
+          "        match (self, scheme) {"]
+    for c in colors:
+        for s in ("dark", "light"):
+            r, g, b, a = conv[c["name"]][s]
+            x = nearest((r, g, b) if a >= 1 else over((r, g, b), base[s], a))
+            L.append(f"            (Tok::{camel(c['name'])}, Scheme::{s.title()}) => "
+                     f"Value {{ rgb: Rgb({r}, {g}, {b}), alpha: {a!r}, xterm: {x} }},")
+    L += ["        }", "    }", "",
+          "    /// The token's ANSI colour at 16 colours; `None` is the terminal's default foreground.",
+          "    pub const fn ansi(self) -> Option<u8> {", "        match self {"]
+    L += [f"            Tok::{camel(n)} => Some({i})," for n, i in ANSI.items()]
+    L += ["            _ => None,", "        }", "    }", "}", ""]
+    return "\n".join(L)
+
+
+def load_native(native):
+    spec = importlib.util.spec_from_file_location("hz_native_generate", native / "tokens" / "generate.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--web", type=Path, default=ROOT.parent / "horizon-ui")
+    ap.add_argument("--native", type=Path, default=ROOT.parent / "horizon-native")
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+
+    web = args.web / "src" / "tokens" / "tokens.json"
+    colors = json.loads((web if web.exists() else COPY).read_text())["colors"]
+    copy = json.dumps({"colors": colors}, indent=2, ensure_ascii=False) + "\n"
+    missing = sorted(set(ANSI) - {c["name"] for c in colors})
+    if missing:
+        sys.exit(f"ANSI roles name unknown tokens: {missing}")
+
+    if (args.native / "tokens" / "generate.py").exists():
+        theirs = load_native(args.native).lch_to_srgb
+        for c in colors:
+            for s in ("dark", "light"):
+                if rgb8(parse(c[s])) != rgb8(parse(c[s]), theirs):
+                    sys.exit(f"{c['name']} ({s}) converts differently from horizon-native's lch_to_srgb")
+
+    out = {COPY: copy, THEME: theme_rs(colors)}
+    stale = [p for p, text in out.items() if not p.exists() or p.read_text() != text]
+    if args.check:
+        if stale:
+            sys.exit("stale: " + ", ".join(str(p.relative_to(ROOT)) for p in stale) + " (run tools/generate.py)")
+        print("theme is current")
+        return
+    for p in stale:
+        p.write_text(out[p])
+        print("wrote", p.relative_to(ROOT))
+
+
+if __name__ == "__main__":
+    main()
