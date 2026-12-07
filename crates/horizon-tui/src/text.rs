@@ -59,7 +59,16 @@ pub fn wrap_runs(runs: &[(String, Run)], w: i32) -> Vec<Line> {
     let mut words: Vec<(String, Run)> = Vec::new();
     for (text, kind) in runs {
         if *kind == Run::Code {
-            words.push((text.clone(), *kind));
+            // a code span wider than the line breaks into pieces that fit (with their two caps)
+            let chars: Vec<char> = text.chars().collect();
+            let room = (w - 2).max(1) as usize;
+            if width(text) + 2 > w && w > 4 {
+                for piece in chars.chunks(room) {
+                    words.push((piece.iter().collect(), *kind));
+                }
+            } else {
+                words.push((text.clone(), *kind));
+            }
             continue;
         }
         let mut word = String::new();
@@ -136,9 +145,15 @@ mod tests {
 
     #[test]
     fn wrap_keeps_code_whole_and_drops_trailing_spaces() {
-        let lines = wrap_runs(&md_runs("Run `payco listen` now please"), 12);
+        let lines = wrap_runs(&md_runs("Run `payco listen` now please"), 14);
         assert_eq!(line_text(&lines[0]), "Run");
         assert_eq!(line_text(&lines[1]), "payco listen");
         assert_eq!(line_text(&lines[2]), "now please");
+    }
+
+    #[test]
+    fn code_wider_than_the_line_breaks_into_pieces_that_fit() {
+        let lines = wrap_runs(&md_runs("`payco listen`"), 12);
+        assert_eq!(lines.iter().map(line_text).collect::<Vec<_>>(), ["payco list", "en"]);
     }
 }

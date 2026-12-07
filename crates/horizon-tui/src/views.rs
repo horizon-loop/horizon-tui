@@ -325,6 +325,22 @@ fn natural(el: &El) -> Option<i32> {
     }
 }
 
+/// The columns an element's ask markers take after it in a row (each marker plus a space): its own, and for a
+/// segmented control one per asked segment.
+fn markers_width(cx: &Cx, el: &El) -> i32 {
+    let one = |st: Option<AskState>| st.map_or(0, |st| ask_mark_width(st) + 1);
+    let mut w = one(cx.ask(el, None));
+    if el.name == "SegmentedControl" {
+        w += seg_options(el).iter().map(|(v, _, _)| one(cx.ask(el, Some(v)))).sum::<i32>();
+    }
+    w
+}
+
+/// [`natural`] with the element's ask markers: what it takes in a row.
+fn natural_in(cx: &Cx, el: &El) -> Option<i32> {
+    natural(el).map(|n| n + markers_width(cx, el))
+}
+
 fn seg_options(el: &El) -> Vec<(String, String, &'static str)> {
     el.props
         .get("options")
@@ -349,8 +365,9 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
         "List" => column(cx, s, el.slot("children"), 0, x, y, w),
         "Row" => row(cx, s, el, x, y, w),
         "Card" => card_view(cx, s, el, x, y, w),
-        "Text" => text_view(s, el, x, y, w),
-        "Markdown" => markdown_view(cx, s, el, x, y, w),
+        // an asked text keeps its marker's room at its right end
+        "Text" => text_view(s, el, x, y, w - markers_width(cx, el)),
+        "Markdown" => markdown_view(cx, s, el, x, y, w - markers_width(cx, el)),
         "Button" => button(cx, s, el, x, y),
         "SegmentedControl" => seg_view(cx, s, el, x, y),
         "Question" => question_view(cx, s, el, x, y, w),
@@ -422,12 +439,31 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
     cx.askable(el, None, label, x, y, w, h.max(1));
     let me = cx.askables.pop().expect("just pushed");
     cx.askables.insert(at, me);
-    if let Some(state) = cx.ask(el, None)
+    let mut h = h;
+    if matches!(el.name.as_str(), "Button" | "Tag" | "Badge" | "SegmentedControl") {
+        // a pill's markers (its own, then one per asked segment) follow it in the room its row gave it; without
+        // that room they go on their own line under it, past the focus ring's row
+        let mut states: Vec<AskState> = cx.ask(el, None).into_iter().collect();
+        if el.name == "SegmentedControl" {
+            states.extend(seg_options(el).iter().filter_map(|(v, _, _)| cx.ask(el, Some(v))));
+        }
+        if !states.is_empty() {
+            let n = natural(el).unwrap_or(0);
+            let (mut mx, my) = if n + markers_width(cx, el) <= w { (x + n + 1, y) } else { (x, y + 2) };
+            for st in states {
+                cx.markers.push((mx, my, st));
+                mx += ask_mark_width(st) + 1;
+            }
+            h = h.max(my - y + 1);
+        }
+    } else if let Some(state) = cx.ask(el, None)
         && !matches!(el.name.as_str(), "Column" | "Row" | "List")
     {
         let mw = ask_mark_width(state);
         let (mx, my) = match el.name.as_str() {
-            "Button" | "Tag" | "Badge" | "SegmentedControl" => (x + natural(el).unwrap_or(0) + 1, y),
+            // in the room the text left free
+            "Text" | "Markdown" => (x + w - mw, y),
+            // on the top border, clear of the corner
             _ => (x + w - mw - 2, y),
         };
         cx.markers.push((mx, my, state));
@@ -474,7 +510,7 @@ fn row(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
         return 0;
     }
     let gap = if el.num("gap").unwrap_or(0.0) >= 2.0 { 2 } else { 1 };
-    let nat: Vec<Option<i32>> = kids.iter().map(natural).collect();
+    let nat: Vec<Option<i32>> = kids.iter().map(|k| natural_in(cx, k)).collect();
     let fixed: i32 = nat.iter().flatten().sum::<i32>() + gap * (kids.len() as i32 - 1);
     let flex = nat.iter().filter(|n| n.is_none()).count() as i32;
     let free = w - fixed;
@@ -623,9 +659,6 @@ fn seg_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32) -> i32 {
     for (v, l, i) in &opts {
         let sw = width(l) + if i.is_empty() { 0 } else { 2 } + 2;
         cx.askable(el, Some(v), format!("Option: {l}"), sx, y, sw, 1);
-        if let Some(st) = cx.ask(el, Some(v)) {
-            cx.markers.push((x + w + 1, y, st));
-        }
         sx += sw + 1;
     }
     1
@@ -633,6 +666,13 @@ fn seg_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32) -> i32 {
 
 fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
     let st = cx.state(el);
+    // asked options, by id: their rows keep room for the marker
+    let cx_asks: HashMap<String, AskState> = cx
+        .asks
+        .iter()
+        .filter(|((sf, c, v), _)| *sf == cx.surface && *c == el.id && v.is_some())
+        .map(|((_, _, v), st)| (v.clone().unwrap_or_default(), *st))
+        .collect();
     let focused = cx.focused(el);
     let options: Vec<QOption> = el
         .props
@@ -655,7 +695,9 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
                             if d.is_empty() { e } else { format!("{e} · {d}") }
                         }
                     };
+                    let reserve = cx_asks.get(&s("id")).map_or(0, |st| ask_mark_width(*st) + 1);
                     QOption {
+                        reserve,
                         id: s("id"),
                         label: s("label"),
                         recommended: o.get("recommended").and_then(Value::as_bool).unwrap_or(false),
@@ -773,9 +815,10 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         if let Some(r) = s.region_of(&format!("option-{}", o.id)).cloned() {
             cx.askable(el, Some(&o.id), format!("Option: {}", o.label), r.x, r.y, r.w, 1);
             if let Some(stt) = cx.ask(el, Some(&o.id)) {
-                let mw = ask_mark_width(stt);
+                // in the room the row kept free: before ▾, or before "Your pick" on the open pick
                 let picked_open = q.open.as_deref() == Some(o.id.as_str()) && q.value.contains(&o.id);
-                cx.markers.push((r.x + r.w - mw - if picked_open { 16 } else { 4 }, r.y, stt));
+                let right = r.x + r.w - 3 - if picked_open { 11 } else { 0 };
+                cx.markers.push((right - o.reserve, r.y, stt));
             }
         }
     }

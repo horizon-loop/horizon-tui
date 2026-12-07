@@ -895,6 +895,8 @@ pub struct QOption {
     pub pros: Vec<String>,
     pub cons: Vec<String>,
     pub effort: String,
+    /// Columns kept free at the row's right end, before ▾ (an ask marker's room).
+    pub reserve: i32,
 }
 
 /// What HorizonUI's Question shows: head, options, Other, Tell me more, the status line and the answer key.
@@ -1040,14 +1042,27 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 }
                 let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
                 s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
+                // what stays free on the right: ▾, "Your pick" on the open pick, and `reserve` (an ask marker)
+                let right = x + w - 4 - if is_open && on { 11 } else { 0 } - o.reserve;
+                let room = right - 1 - (x + 4);
+                let label =
+                    if width(&o.label) <= room { o.label.clone() } else { py_prefix(&o.label, room - 1) + "…" };
                 let c = s.fgc(Tok::Fg, None);
-                let mut cx = x + 4 + s.put(x + 4, ry, &o.label, c, Bg::Keep, Attrs::BOLD);
+                let mut cx = x + 4 + s.put(x + 4, ry, &label, c, Bg::Keep, Attrs::BOLD);
                 if o.recommended {
-                    cx += 2;
-                    cx += grad(s, cx, ry, "✶ Recommended", Attrs::NONE);
+                    let star = if cx + 2 + 13 < right {
+                        "✶ Recommended"
+                    } else if cx + 3 < right {
+                        "✶"
+                    } else {
+                        ""
+                    };
+                    if !star.is_empty() {
+                        cx += 2;
+                        cx += grad(s, cx, ry, star, Attrs::NONE);
+                    }
                 }
-                let right = x + w - 4 - if is_open && on { 11 } else { 0 };
-                if !o.description.is_empty() && !is_open {
+                if !o.description.is_empty() && !is_open && right - (cx + 2) > 4 {
                     let room = right - (cx + 2) - 1;
                     let d = &o.description;
                     let d = if width(d) <= room { d.clone() } else { py_prefix(d, room - 1) + "…" };

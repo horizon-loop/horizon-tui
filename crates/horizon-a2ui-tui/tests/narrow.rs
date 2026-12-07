@@ -7,17 +7,81 @@ use horizon_tui::theme::Tok;
 
 /// The pane's text at `w` columns, half-block caps so every glyph reads plainly.
 fn pane(w: i32, names: &[&str]) -> Vec<String> {
+    pane_with(w, names, &[])
+}
+
+/// The pane after `extra` host lines (askState and the like).
+fn pane_with(w: i32, names: &[&str], extra: &[String]) -> Vec<String> {
     let look =
         Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: false };
-    let mut a = App::new(w, 44, look, Opts { data_changes: true, ..Opts::default() });
+    let mut a = App::new(w, 60, look, Opts { data_changes: true, asks: true, ..Opts::default() });
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed");
     for n in names {
         for l in std::fs::read_to_string(dir.join(format!("{n}.jsonl"))).unwrap().lines() {
             a.line(l);
         }
     }
+    for l in extra {
+        a.line(l);
+    }
     a.frame();
     a.frame().plain().lines().map(str::to_owned).collect()
+}
+
+fn ask_state(surface: &str, component: &str, value: Option<&str>, state: &str) -> String {
+    let mut body = serde_json::json!({"surfaceId": surface, "componentId": component, "state": state});
+    if let Some(v) = value {
+        body["value"] = v.into();
+    }
+    serde_json::json!({"version": "1.0", "askState": body}).to_string()
+}
+
+const STATES: [(&str, &str); 2] = [("sent", "? sent"), ("answered", "✓ answered")];
+
+/// Every word in `words` shows whole on some line, and so does the marker: nothing drew over anything.
+fn all_whole(lines: &[String], words: &[&str], marker: &str) {
+    let text = lines.join("\n");
+    for wd in words.iter().chain([&marker]) {
+        assert!(text.contains(wd), "{wd:?} is cut or drawn over:\n{text}");
+    }
+}
+
+#[test]
+fn a_marker_on_a_button_takes_its_own_room() {
+    for w in [66, 44] {
+        for (state, marker) in STATES {
+            let lines = pane_with(w, &["goahead"], &[ask_state("c-goahead", "notnow", None, state)]);
+            all_whole(&lines, &["▶ Go", "Not now", "✎ Change"], marker);
+            let row = lines.iter().find(|l| l.contains("Not now")).unwrap();
+            assert!(row.contains(&format!("Not now ▌ ▐{marker}▌")), "the marker follows its button at {w}: {row}");
+            borders_hold(&lines);
+        }
+    }
+}
+
+#[test]
+fn a_marker_on_a_segment_takes_its_own_room() {
+    for w in [66, 44] {
+        for (state, marker) in STATES {
+            let lines = pane_with(w, &["steps"], &[ask_state("c-steps", "p_key", Some("notyet"), state)]);
+            all_whole(&lines, &["✓ Done", "◶ Not yet", "⊘ Can't", "PAYCO_SANDBOX_KEY"], marker);
+            borders_hold(&lines);
+        }
+    }
+}
+
+#[test]
+fn a_marker_on_an_option_keeps_the_row_inside_its_outline() {
+    for w in [66, 44] {
+        for (state, marker) in STATES {
+            let lines = pane_with(w, &["options"], &[ask_state("c-options", "root", Some("fixed"), state)]);
+            let row = lines.iter().find(|l| l.contains("○ Fixed")).unwrap_or_else(|| panic!("{}", lines.join("\n")));
+            assert!(row.contains(marker) && row.contains('▾'), "at {w}: {row}");
+            assert!(row.find(marker).unwrap() < row.find('▾').unwrap(), "the marker sits before ▾ at {w}: {row}");
+            all_whole(&lines, &["Fail fast"], marker);
+            borders_hold(&lines);
+        }
+    }
 }
 
 /// Inside a card every line ends on the card's right border, at the same column as its top-right corner.
