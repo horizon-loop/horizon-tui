@@ -783,26 +783,33 @@ pub fn code_block(
     lang: &str,
     lines: &[Vec<(String, CodeTok)>],
     copy_state: KeyState,
-    prompt: bool,
 ) -> i32 {
-    let h = 2 + lines.len() as i32;
-    outline(s, x, y, w, h, Some("code"));
-    caps(s, x + 3, y + 1, label, Tok::FgSubtle);
-    let c = s.fgc(Tok::FgSubtle, None);
-    s.put(x + 4 + width(label), y + 1, &format!("· {lang}"), c, Bg::Keep, Attrs::NONE);
+    let n = lines.len() as i32;
+    let h = 2 + n;
+    let code_bg = if s.is16() {
+        outline(s, x, y, w, h, Some("code"));
+        let c = s.fgc(Tok::Line, None);
+        s.put(x, y + 2, &format!("├{}┤", "─".repeat((w - 2).max(0) as usize)), c, Bg::Keep, Attrs::NONE);
+        None
+    } else {
+        // a notched panel; the code on a darker area below the header, as HorizonUI's CodeBlock
+        let under = s.bg_at(x, y);
+        let panel = s.tok(if dark(s) { Tok::Panel } else { Tok::Surface }, under);
+        let code_bg = s.tok(if dark(s) { Tok::Inset } else { Tok::Surface }, panel);
+        let m = (w - 2).max(0) as usize;
+        s.put(x, y, &format!("▗{}▖", "▄".repeat(m)), panel, Bg::Set(under), Attrs::NONE);
+        s.fill(x, y + 1, w, 1, panel);
+        s.put(x, y + 2, &"▄".repeat(w.max(0) as usize), code_bg, Bg::Set(panel), Attrs::NONE);
+        s.fill(x, y + 3, w, n, code_bg);
+        s.put(x, y + 3 + n, &format!("▝{}▘", "▀".repeat(m)), code_bg, Bg::Set(under), Attrs::NONE);
+        s.region("code", x, y, w, h + 2);
+        code_bg
+    };
+    caps(s, x + 3, y + 1, if lang.is_empty() { label } else { lang }, Tok::FgSubtle);
     key(s, x + w - 12, y + 1, "Copy", KeyVariant::Ghost, copy_state, "◫", Some("copy"));
-    let soft = s.fgc(if dark(s) { Tok::LineSoft } else { Tok::Line }, None);
-    s.put(x, y + 2, &format!("├{}┤", "─".repeat((w - 2).max(0) as usize)), soft, Bg::Keep, Attrs::NONE);
-    let edge = s.fgc(if dark(s) { Tok::Line } else { Tok::LineStrong }, None);
-    s.put(x, y + 2, "├", edge, Bg::Keep, Attrs::NONE);
-    s.put(x + w - 1, y + 2, "┤", edge, Bg::Keep, Attrs::NONE);
     for (i, line) in lines.iter().enumerate() {
         let ly = y + 3 + i as i32;
         let mut cx = x + 3;
-        if prompt {
-            let c = s.fgc(Tok::FgSubtle, None);
-            cx += s.put(cx, ly, "$ ", c, Bg::Keep, Attrs::NONE);
-        }
         for (t, kind) in line {
             let tok = match kind {
                 CodeTok::Cmd => Tok::SynFunction,
@@ -810,7 +817,7 @@ pub fn code_block(
                 CodeTok::Flag => Tok::SynKeyword,
                 CodeTok::Str => Tok::SynString,
             };
-            let c = s.fgc(tok, None);
+            let c = s.fgc(tok, code_bg);
             cx += s.put(cx, ly, t, c, Bg::Keep, Attrs::NONE);
         }
     }

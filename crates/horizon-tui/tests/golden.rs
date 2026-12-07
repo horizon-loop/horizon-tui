@@ -207,7 +207,7 @@ fn goahead(scheme: Scheme, depth: Depth) -> Screen {
                 (" sam", CodeTok::Arg),
             ]),
         ];
-        y += code_block(t, ix, y, iw, "Command", "bash", &lines, KeyState::Default, true) + 1;
+        y += code_block(t, ix, y, iw, "Command", "bash", &lines, KeyState::Default) + 1;
         let mut cx = ix;
         for f in ["CartStore.ts", "auth.ts", "coupon.e2e.ts"] {
             let n = format!("file-{}", f.split('.').next().unwrap().to_lowercase());

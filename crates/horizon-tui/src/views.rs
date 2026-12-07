@@ -902,17 +902,7 @@ fn code_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
     };
     let lines: Vec<Vec<(String, CodeTok)>> = el.str("code").lines().map(|l| shell_tokens(l, lang)).collect();
     let focused = cx.focused(el);
-    let h = code_block(
-        s,
-        x,
-        y,
-        w,
-        label,
-        if lang.is_empty() { "plain" } else { lang },
-        &lines,
-        if focused { KeyState::Focused } else { KeyState::Default },
-        lang == "bash",
-    );
+    let h = code_block(s, x, y, w, label, lang, &lines, if focused { KeyState::Focused } else { KeyState::Default });
     cx.focusable(el, Kind::Copy, x + w - 12, y + 1, 10, 1);
     h
 }
