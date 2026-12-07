@@ -62,8 +62,29 @@ pub fn parse(reply: &str) -> Answers {
     a
 }
 
+/// Waits up to `left` for `fd` to have bytes to read. select(2), not poll(2): macOS's poll answers POLLNVAL for
+/// /dev/tty at once, and the read after it would block until the terminal said something.
+fn readable(fd: std::os::fd::RawFd, left: Duration) -> bool {
+    let mut tv = libc::timeval {
+        tv_sec: left.as_secs() as libc::time_t,
+        tv_usec: left.subsec_micros().max(1) as libc::suseconds_t,
+    };
+    // SAFETY: an fd_set zeroed then filled by FD_ZERO/FD_SET for one open descriptor below FD_SETSIZE (checked), and
+    // a timeval, both live for the call
+    unsafe {
+        if fd < 0 || fd as usize >= libc::FD_SETSIZE {
+            return false;
+        }
+        let mut set: libc::fd_set = std::mem::zeroed();
+        libc::FD_ZERO(&mut set);
+        libc::FD_SET(fd, &mut set);
+        libc::select(fd + 1, &mut set, std::ptr::null_mut(), std::ptr::null_mut(), &mut tv) > 0
+            && libc::FD_ISSET(fd, &set)
+    }
+}
+
 /// Asks the terminal on /dev/tty: kitty graphics, iTerm2's cell size, the cell size in pixels, then the device
-/// attributes, whose answer every terminal sends and ends the wait. At most `timeout`; reads with poll(2), so nothing
+/// attributes, whose answer every terminal sends and ends the wait. At most `timeout`; waits with select(2), so nothing
 /// is left reading /dev/tty afterwards (a reader thread would take the next key).
 pub fn query(timeout: Duration) -> io::Result<Answers> {
     use std::os::fd::AsRawFd;
@@ -78,10 +99,7 @@ pub fn query(timeout: Duration) -> io::Result<Answers> {
         if left.is_zero() {
             break;
         }
-        let mut fds = libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: one valid pollfd for the open tty, for the call's duration
-        let ready = unsafe { libc::poll(&mut fds, 1, left.as_millis().max(1) as libc::c_int) };
-        if ready <= 0 {
+        if !readable(tty.as_raw_fd(), left) {
             break;
         }
         match tty.read(&mut buf) {

@@ -9,6 +9,7 @@ use horizon_a2ui_core::eval::{Effect, Scope};
 use horizon_a2ui_core::message::RendererMessage;
 use horizon_a2ui_core::processor::MessageProcessor;
 use horizon_a2ui_core::serde_json::{self, Map, Value, json};
+use horizon_tui::caps::Graphics;
 use horizon_tui::color::{Depth, Rgb, Scheme};
 use horizon_tui::markdown::Mark;
 use horizon_tui::screen::{Attrs, Bg, Screen, width};
@@ -42,6 +43,8 @@ pub struct Opts {
     pub stdout_is_tty: bool,
     /// `--bell`: a `notify` line also rings the terminal bell.
     pub bell: bool,
+    /// Chrome as cells or as kitty pictures under the text (`--graphics`).
+    pub graphics: Graphics,
 }
 
 /// Key-bar entries: the key and what it does.

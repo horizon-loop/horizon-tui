@@ -20,6 +20,8 @@ pub struct Env {
     /// Inside a Herdr pane: the herdr multiplexer's (`HERDR_PANE_ID` is set, or `HERDR_ENV=1`) or Herdr.app's, whose
     /// panes are herdr-core terminals (`HC_TERMINAL_ID` is set; they inherit `TERM_PROGRAM=ghostty`).
     pub herdr: bool,
+    /// Inside tmux (`TMUX` is set): kitty graphics only pass through with its passthrough on, so cells.
+    pub tmux: bool,
     /// The first set of `LC_ALL`, `LC_CTYPE`, `LANG`.
     pub locale: Option<String>,
 }
@@ -37,6 +39,7 @@ impl Env {
             herdr: var("HERDR_PANE_ID").is_some()
                 || var("HERDR_ENV").as_deref() == Some("1")
                 || var("HC_TERMINAL_ID").is_some(),
+            tmux: var("TMUX").is_some(),
             locale: var("LC_ALL").or_else(|| var("LC_CTYPE")).or_else(|| var("LANG")),
         }
     }
@@ -67,6 +70,8 @@ pub struct Options {
     pub nerd_icons: Option<bool>,
     /// `--mouse`
     pub mouse: Option<bool>,
+    /// `--graphics`: `true` kitty, `false` off (cells).
+    pub graphics: Option<bool>,
     /// `--ascii`: draw ASCII only.
     pub ascii: bool,
 }
@@ -113,6 +118,84 @@ pub struct Caps {
     pub utf8: bool,
     pub ascii: bool,
 }
+
+/// How a pane draws chrome: as cells, or as kitty pictures under the terminal's text (the rich mode).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Graphics {
+    #[default]
+    Cells,
+    /// kitty graphics, with the cell size in pixels the chrome is drawn to.
+    Kitty { cell_px: (u32, u32) },
+}
+
+/// The graphics decision and why it was made (for `--probe`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphicsChoice {
+    pub graphics: Graphics,
+    pub source: Source,
+    pub why: &'static str,
+}
+
+impl GraphicsChoice {
+    fn cells(source: Source, why: &'static str) -> GraphicsChoice {
+        GraphicsChoice { graphics: Graphics::Cells, source, why }
+    }
+
+    /// Decided without asking the terminal: the flag, or an environment where pictures can't reach the screen or
+    /// would clash with the cells (`None`: ask). Herdr.app's herdr-core terminals and Herdr's multiplexer draw no
+    /// kitty graphics; tmux needs its passthrough; 16 colours and ASCII keep the outline fallback.
+    pub fn without_asking(env: &Env, opts: &Options, depth: Depth) -> Option<GraphicsChoice> {
+        match opts.graphics {
+            Some(false) => Some(GraphicsChoice::cells(Source::Flag, "--graphics off")),
+            Some(true) => None,
+            None if env.herdr => Some(GraphicsChoice::cells(Source::Env, "a Herdr pane draws no kitty graphics")),
+            None if env.tmux => Some(GraphicsChoice::cells(
+                Source::Env,
+                "tmux passes kitty graphics through only with its passthrough on",
+            )),
+            None if env.no_color || env.dumb() || opts.ascii || depth == Depth::Ansi16 => {
+                Some(GraphicsChoice::cells(Source::Env, "16 colours or ASCII"))
+            }
+            None => None,
+        }
+    }
+
+    /// From the terminal's answers: kitty's `OK` to its query and the cell size (CSI 16 t). The rich mode needs
+    /// both; `--graphics kitty` takes kitty's word as given and 8x16 px cells when the size goes unreported.
+    pub fn from_answers(opts: &Options, kitty: bool, cell_px: Option<(u32, u32)>) -> GraphicsChoice {
+        if opts.graphics == Some(true) {
+            let cell_px = cell_px.unwrap_or(DEFAULT_CELL_PX);
+            return GraphicsChoice {
+                graphics: Graphics::Kitty { cell_px },
+                source: Source::Flag,
+                why: "--graphics kitty",
+            };
+        }
+        match (kitty, cell_px) {
+            (true, Some(cell_px)) => {
+                GraphicsChoice { graphics: Graphics::Kitty { cell_px }, source: Source::Env, why: "kitty answered" }
+            }
+            (true, None) => GraphicsChoice::cells(Source::Env, "kitty answered without a cell size"),
+            (false, _) => GraphicsChoice::cells(Source::Default, "no kitty graphics"),
+        }
+    }
+
+    /// The `--probe` fields: `rich`, `richCellPx`, `richSource`, `richWhy`.
+    pub fn to_json_fields(&self) -> String {
+        let (mode, px) = match self.graphics {
+            Graphics::Cells => ("cells", "null".to_owned()),
+            Graphics::Kitty { cell_px: (w, h) } => ("kitty", format!("[{w},{h}]")),
+        };
+        format!(
+            "\"rich\":\"{mode}\",\"richCellPx\":{px},\"richSource\":\"{}\",\"richWhy\":{}",
+            self.source.name(),
+            json_str(self.why)
+        )
+    }
+}
+
+/// The cell size `--graphics kitty` assumes when the terminal doesn't report one.
+const DEFAULT_CELL_PX: (u32, u32) = (8, 16);
 
 /// Terminals that draw 24-bit colour without saying so in `COLORTERM`.
 const TRUECOLOR_PROGRAMS: [&str; 4] = ["iTerm.app", "WezTerm", "ghostty", "vscode"];

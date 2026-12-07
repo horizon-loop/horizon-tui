@@ -8,7 +8,7 @@ use std::sync::mpsc;
 
 use crossterm::event::Event;
 use horizon_a2ui_tui::{app, io};
-use horizon_tui::caps::{Caps, Env, Options};
+use horizon_tui::caps::{Caps, Env, Graphics, GraphicsChoice, Options};
 use horizon_tui::color::{Depth, Scheme};
 
 const USAGE: &str = "\
@@ -34,6 +34,8 @@ Options:
   --data-changes                  also write dataModelChanged per edit and close on quit (bluedoc)
   --asks                          point and ask: ? on an element, A for ask mode; writes ask lines
   --bell                          a notify line also rings the terminal bell (off by default)
+  --graphics auto|kitty|off       chrome as kitty pictures under the text (the rich mode) or as cells (default:
+                                  kitty where the terminal answers kitty's query and reports its cell size)
   --probe                         print what the terminal supports as JSON and exit
   --probe-mouse                   measure which pointer modifiers and pointer shapes reach the app here:
                                   follow the steps on screen, then a JSON summary goes to stdout
@@ -105,6 +107,14 @@ fn flags() -> Result<Flags, String> {
                     v => return Err(format!("--icons: unknown value {v:?}")),
                 }
             }
+            "--graphics" => {
+                f.opts.graphics = match value()?.as_str() {
+                    "auto" => None,
+                    "kitty" => Some(true),
+                    "off" => Some(false),
+                    v => return Err(format!("--graphics: unknown value {v:?}")),
+                }
+            }
             "--mouse" => {
                 f.opts.mouse = match value()?.as_str() {
                     "on" => Some(true),
@@ -162,15 +172,26 @@ fn main() {
     // OSC 11 goes out before anything reads the terminal's input
     let osc11 = if f.opts.theme.is_some() && f.opts.color.is_some() { None } else { Caps::query_background() };
     let caps = Caps::decide(&env, &f.opts, osc11);
+    // pixel graphics: decided from the environment, else from one query (kitty, the cell size, DA1; 600 ms at most)
+    let ask = || horizon_a2ui_tui::graphics::query(std::time::Duration::from_millis(600)).ok();
+    let decided = GraphicsChoice::without_asking(&env, &f.opts, caps.depth);
     if f.probe {
-        // and the pixel graphics the pane answers for: kitty, iTerm2, sixel, the cell size (600 ms at most)
-        let g = horizon_a2ui_tui::graphics::query(std::time::Duration::from_millis(600))
-            .map_or("null".into(), |a| a.to_json());
+        // the probe asks either way, to report what the pane answers for: kitty, iTerm2, sixel, the cell size
+        let answers = ask();
+        let rich = decided.unwrap_or_else(|| {
+            let a = answers.clone().unwrap_or_default();
+            GraphicsChoice::from_answers(&f.opts, a.kitty, a.cell_px)
+        });
+        let g = answers.map_or("null".into(), |a| a.to_json());
         let json = caps.to_json(&env);
-        println!("{},\"graphics\":{g}}}", json.trim_end().trim_end_matches('}'));
+        println!("{},\"graphics\":{g},{}}}", json.trim_end().trim_end_matches('}'), rich.to_json_fields());
         return;
     }
-    let code = match run(&f, &caps) {
+    let rich = decided.unwrap_or_else(|| {
+        let a = ask().unwrap_or_default();
+        GraphicsChoice::from_answers(&f.opts, a.kitty, a.cell_px)
+    });
+    let code = match run(&f, &caps, rich.graphics) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("horizon-a2ui-tui: {e}");
@@ -180,7 +201,7 @@ fn main() {
     std::process::exit(code);
 }
 
-fn run(f: &Flags, caps: &Caps) -> std::io::Result<()> {
+fn run(f: &Flags, caps: &Caps, graphics: Graphics) -> std::io::Result<()> {
     let mut tty = io::Tty::open(caps.mouse)?;
     let (w, h) = tty.size();
     let look = app::Look {
@@ -195,6 +216,7 @@ fn run(f: &Flags, caps: &Caps) -> std::io::Result<()> {
         asks: f.asks,
         stdout_is_tty: std::io::stdout().is_terminal(),
         bell: f.bell,
+        graphics,
     };
     let mut app = app::App::new(w, h, look, opts);
 

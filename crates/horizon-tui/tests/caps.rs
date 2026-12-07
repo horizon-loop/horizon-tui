@@ -1,4 +1,4 @@
-use horizon_tui::caps::{Caps, Env, Options, Source};
+use horizon_tui::caps::{Caps, Env, Graphics, GraphicsChoice, Options, Source};
 use horizon_tui::{Depth, Rgb, Scheme, Tok};
 
 /// Environment variables as `(name, value)` pairs.
@@ -16,6 +16,7 @@ fn env(vars: Vars) -> Env {
             "NO_COLOR" => e.no_color = true,
             "KITTY_WINDOW_ID" => e.kitty_window_id = true,
             "HERDR_PANE_ID" | "HC_TERMINAL_ID" => e.herdr = true,
+            "TMUX" => e.tmux = true,
             "LANG" => e.locale = v,
             _ => panic!("unknown variable {k}"),
         }
@@ -178,6 +179,49 @@ fn nerd_icons_where_the_terminal_ships_the_font() {
     assert_eq!((c.nerd_icons, c.icons_source), (true, Source::Flag), "--icons nerd");
     let c = Caps::decide(&ghostty, &Options { ascii: true, ..Options::default() }, None);
     assert!(!c.nerd_icons, "--ascii draws no Nerd Font icons");
+}
+
+#[test]
+fn rich_mode_where_kitty_answers_with_a_cell_size() {
+    let auto = Options::default();
+    let tc = Depth::TrueColor;
+    // the environment decides first, without asking
+    let ask = |vars: Vars| GraphicsChoice::without_asking(&env(vars), &auto, tc);
+    assert_eq!(ask(&[("TERM", "xterm-ghostty")]), None, "Ghostty: ask");
+    assert_eq!(ask(&[("TERM_PROGRAM", "rex")]), None, "Rex: ask");
+    for vars in [&[("HC_TERMINAL_ID", "t12")][..], &[("HERDR_PANE_ID", "w1:p2")], &[("TMUX", "/tmp/tmux-501/default")]]
+    {
+        let c = ask(vars).expect("decided without asking");
+        assert_eq!((c.graphics, c.source), (Graphics::Cells, Source::Env), "{vars:?}");
+    }
+    let c = GraphicsChoice::without_asking(&env(&[]), &auto, Depth::Ansi16).unwrap();
+    assert_eq!(c.graphics, Graphics::Cells, "16 colours keep the outlines");
+    // then the answers
+    let c = GraphicsChoice::from_answers(&auto, true, Some((8, 17)));
+    assert_eq!((c.graphics, c.source), (Graphics::Kitty { cell_px: (8, 17) }, Source::Env));
+    assert_eq!(GraphicsChoice::from_answers(&auto, true, None).graphics, Graphics::Cells, "no cell size, no pixels");
+    assert_eq!(GraphicsChoice::from_answers(&auto, false, Some((8, 16))).graphics, Graphics::Cells);
+    // the flag
+    let off = Options { graphics: Some(false), ..Options::default() };
+    let c = GraphicsChoice::without_asking(&env(&[("TERM", "xterm-ghostty")]), &off, tc).unwrap();
+    assert_eq!((c.graphics, c.source), (Graphics::Cells, Source::Flag));
+    let kitty = Options { graphics: Some(true), ..Options::default() };
+    assert_eq!(
+        GraphicsChoice::without_asking(&env(&[("HC_TERMINAL_ID", "t12")]), &kitty, tc),
+        None,
+        "--graphics kitty asks"
+    );
+    let c = GraphicsChoice::from_answers(&kitty, false, None);
+    assert_eq!((c.graphics, c.source), (Graphics::Kitty { cell_px: (8, 16) }, Source::Flag));
+    let v: serde_json::Value = serde_json::from_str(&format!(
+        "{{{}}}",
+        GraphicsChoice::from_answers(&auto, true, Some((10, 20))).to_json_fields()
+    ))
+    .unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"rich": "kitty", "richCellPx": [10, 20], "richSource": "env", "richWhy": "kitty answered"})
+    );
 }
 
 #[test]
