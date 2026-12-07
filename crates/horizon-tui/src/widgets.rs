@@ -588,7 +588,9 @@ pub fn file_drop(
     focused: bool,
     name: Option<&str>,
 ) -> i32 {
-    let h = 2;
+    // the hint wraps inside the dashed outline (one row when it fits, as the design shows)
+    let hint_lines = wrap_plain(hint, (w - 7).max(1));
+    let h = 1 + hint_lines.len() as i32;
     let col = if focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, None) };
     let mid = "┄".repeat((w - 2).max(0) as usize);
     s.put(x, y, &format!("╭{mid}╮"), col, Bg::Keep, Attrs::NONE);
@@ -602,8 +604,15 @@ pub fn file_drop(
     let c = s.fgc(Tok::Fg, None);
     s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::FgMuted, None);
-    s.put(x + 5, y + 2, hint, c, Bg::Keep, Attrs::NONE);
+    for (i, line) in hint_lines.iter().enumerate() {
+        s.put(x + 5, y + 2 + i as i32, line, c, Bg::Keep, Attrs::NONE);
+    }
     let kx = x + w - 22;
+    // the paste key only where it leaves the title room
+    if x + 5 + width(title) + 2 > kx {
+        s.region(name.unwrap_or("drop"), x, y, w, h + 2);
+        return h + 2;
+    }
     let fill =
         if s.is16() { ansi(8) } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, s.bg_at(kx, y + 1)) };
     let c = s.fgc(Tok::Fg, None);
@@ -712,7 +721,7 @@ pub fn keybar(s: &mut Screen, y: i32, keys: &[(&str, &str)], right: &[(&str, &st
     let w = s.w;
     s.put(0, y, &" ".repeat(w.max(0) as usize), None, Bg::Set(panel), Attrs::NONE);
     let cap = if s.is16() { None } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, panel) };
-    let draw = |s: &mut Screen, mut cx: i32, items: &[(&str, &str)]| {
+    let draw = |s: &mut Screen, mut cx: i32, items: &[(&str, &str)], gap: usize| {
         for (k, what) in items {
             cx += if s.is16() {
                 pill(s, cx, y, &[span(*k, ansi(15), Attrs::NONE)], ansi(8), false, false, None, false)
@@ -721,12 +730,27 @@ pub fn keybar(s: &mut Screen, y: i32, keys: &[(&str, &str)], right: &[(&str, &st
                 pill(s, cx, y, &[span(*k, fg, Attrs::NONE)], cap, false, false, None, false)
             };
             let c = s.fgc(Tok::FgSubtle, panel);
-            cx += s.put(cx, y, &format!(" {what}   "), c, Bg::Keep, Attrs::NONE);
+            cx += s.put(cx, y, &format!(" {what}{}", " ".repeat(gap)), c, Bg::Keep, Attrs::NONE);
         }
     };
-    draw(s, 1, keys);
     let rw: i32 = right.iter().map(|(k, what)| width(k) + 2 + width(what) + 4).sum();
-    draw(s, w - rw, right);
+    // The left keys must end before the right ones start: three spaces between them, two when that is too wide,
+    // then the last ones are dropped. Never overlapped.
+    let span_of = |items: &[(&str, &str)], gap: i32| -> i32 {
+        items.iter().map(|(k, what)| width(k) + 2 + 1 + width(what)).sum::<i32>()
+            + gap * (items.len() as i32 - 1).max(0)
+    };
+    let mut fit: Vec<(&str, &str)> = keys.to_vec();
+    let mut gap = 3;
+    while !fit.is_empty() && 1 + span_of(&fit, gap) >= w - rw {
+        if gap == 3 {
+            gap = 2;
+        } else {
+            fit.pop();
+        }
+    }
+    draw(s, 1, &fit, gap as usize);
+    draw(s, w - rw, right, 3);
     s.region("keys", 0, y, w, 1);
 }
 
@@ -1096,12 +1120,20 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         let f = |s: &Screen, t: Tok| {
             if s.is16() { ansi(if t == Tok::Fg { 15 } else { 7 }) } else { s.tok(t, fill) }
         };
-        let spans = [
+        // the explanation shortens, then drops, so the pill ends inside the question (2 caps, 2 pads, 16 columns)
+        let room = w - 22;
+        let mut note = "  None of these yet: the agent answers before you pick.".to_owned();
+        if width(&note) > room {
+            note = if room >= 12 { py_prefix(&note, room - 1) + "…" } else { String::new() };
+        }
+        let mut spans = vec![
             span(if more_on { "◉ " } else { "○ " }, f(s, Tok::FgSubtle), Attrs::NONE),
             span("⋯ ", f(s, Tok::FgMuted), Attrs::NONE),
             span("Tell me more", f(s, Tok::Fg), Attrs::BOLD),
-            span("  None of these yet: the agent answers before you pick.", f(s, Tok::FgMuted), Attrs::NONE),
         ];
+        if !note.is_empty() {
+            spans.push(span(note, f(s, Tok::FgMuted), Attrs::NONE));
+        }
         pill(s, x + 1, ry, &spans, fill, focus == Some("more"), false, Some("tell-me-more"), true);
         ry += 2;
     } else {

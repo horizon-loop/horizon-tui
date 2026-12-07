@@ -275,13 +275,24 @@ fn gap_rows(el: &El) -> i32 {
     i32::from(el.num("gap").unwrap_or(0.0) >= 3.0)
 }
 
-/// Whether an element's top or bottom row holds pills that take a focus ring.
+/// Whether an element's top or bottom row holds pills that take a focus ring (they need a free row around them).
 fn has_pills(el: &El) -> bool {
     match el.name.as_str() {
-        "Button" | "SegmentedControl" | "Tag" | "Badge" => true,
+        "Button" | "SegmentedControl" => true,
+        "Tag" => el.has_action("onRemove"),
         "Row" | "List" => el.children().any(has_pills),
         _ => false,
     }
+}
+
+/// The columns a text child wants on one line (its source without Markdown marks).
+fn text_width(el: &El) -> i32 {
+    let t = match el.name.as_str() {
+        "Markdown" => el.str("source"),
+        "Text" => el.str("text"),
+        _ => return 0,
+    };
+    width(&t.replace("**", "").replace('`', "  "))
 }
 
 /// The columns an element takes when it doesn't stretch; `None` for text and containers that fill.
@@ -467,8 +478,15 @@ fn row(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
     let fixed: i32 = nat.iter().flatten().sum::<i32>() + gap * (kids.len() as i32 - 1);
     let flex = nat.iter().filter(|n| n.is_none()).count() as i32;
     let free = w - fixed;
-    // A row whose children don't fit stacks into a column (narrow panes).
-    if free < 0 || (flex > 0 && free / flex < 16) {
+    // Pills only (chips, keys) that don't fit wrap onto more lines, as a row does on the web.
+    if flex == 0 && free < 0 {
+        return flow(cx, s, kids, &nat, gap, x, y, w);
+    }
+    // A text beside fixed children stacks above them when its share would wrap it narrower than it needs: under
+    // 28 columns and under its own length (a step's text beside its segments in a narrow pane).
+    let share = if flex > 0 { free / flex } else { 0 };
+    let cramped = kids.iter().zip(&nat).any(|(k, n)| n.is_none() && share < 28 && share < text_width(k));
+    if free < 0 || (flex > 0 && (share < 16 || cramped)) {
         return column(cx, s, kids, 1, x, y, w);
     }
     let start = match el.str("justify") {
@@ -483,16 +501,30 @@ fn row(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
     };
     let mut cx_ = start;
     let mut h = 1;
-    let mut shown = 0;
     for (kid, n) in kids.iter().zip(&nat) {
         let kw = n.unwrap_or(free / flex.max(1));
         let kh = draw(cx, s, kid, cx_, y, kw);
         h = h.max(kh);
         cx_ += kw + gap + between;
-        shown += 1;
     }
-    let _ = shown;
     h
+}
+
+/// Fixed-width children left to right, on as many lines as they need; a free row between lines when they hold
+/// focusable pills (their rings).
+fn flow(cx: &mut Cx, s: &mut Screen, kids: &[El], nat: &[Option<i32>], gap: i32, x: i32, y: i32, w: i32) -> i32 {
+    let line_gap = i32::from(kids.iter().any(has_pills));
+    let (mut cx_, mut cy) = (x, y);
+    for (kid, n) in kids.iter().zip(nat) {
+        let kw = n.unwrap_or(w);
+        if cx_ > x && cx_ + kw > x + w {
+            cx_ = x;
+            cy += 1 + line_gap;
+        }
+        draw(cx, s, kid, cx_, cy, kw);
+        cx_ += kw + gap;
+    }
+    cy - y + 1
 }
 
 fn card_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
