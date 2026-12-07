@@ -29,7 +29,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | `--mouse on\|off` | Pointer input. On by default. |
 | `--ascii` | Avoid Unicode beyond ASCII where possible. |
 | `--data-changes` | Also write `dataModelChanged` for each edit, and `close` on quit (bluedoc's extras). |
-| `--asks` | Point and ask: `?` on an element, or `A` for ask mode; writes `ask` lines. |
+| `--asks` | Point and ask: `?` on the focused element, `A` for ask mode, or ⌥-click any element (holding ⌥ tints what a click would ask about); writes `ask` lines. |
 | `--bell` | A `notify` line also rings the terminal bell. Off by default. |
 | `--probe` | Print what the terminal supports as JSON, then exit. |
 

@@ -893,8 +893,9 @@ impl App {
 
     pub fn mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column as i32, m.row as i32);
-        // ⌥ (or ⌃, where a terminal turns ⌥ into something else) points and asks; Shift is the terminal's own
-        // selection and ⌘ never reaches a terminal app
+        // ⌥ points and asks (the documented key); ⌃ works too, unannounced, for a terminal that keeps ⌥-click.
+        // Measured in Ghostty, Rex and Tern: ⌥ and ⌃ reach the app on clicks and on motion; Shift (the terminal's
+        // selection) and ⌘ never do
         let asking = self.opts.asks && m.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::CONTROL);
         match m.kind {
             MouseEventKind::ScrollDown => self.scroll_by(3),
@@ -926,7 +927,8 @@ impl App {
     }
 
     /// The pointer takes the help shape (OSC 22) while a click would ask: in ask mode, or with ⌥ held over an
-    /// element. Terminals without OSC 22 ignore it; the highlight and the key bar say the same.
+    /// element. A hint only: Ghostty, Rex and Tern take the sequence and show nothing, so the cue is the tint and the
+    /// key bar.
     fn sync_pointer(&mut self) {
         let help = self.opts.asks && self.ask.is_none() && (self.ask_mode || self.hover.is_some());
         if help != self.pointer_help {
@@ -1239,6 +1241,8 @@ impl App {
         }
         if self.opts.asks && !editing {
             left.push(("?", "ask".into()));
+            // last, so a narrow bar drops it first
+            left.push(("⌥click", "ask about it".into()));
         }
         (left, right)
     }

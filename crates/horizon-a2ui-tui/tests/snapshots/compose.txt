@@ -17,4 +17,4 @@
 
 
 
- Tab next   ⇧Tab back   Enter edit   ? ask                                      q close
+ Tab next   ⇧Tab back   Enter edit   ? ask   ⌥click ask about it              q close

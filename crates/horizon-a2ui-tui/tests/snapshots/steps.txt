@@ -31,4 +31,4 @@
 
 
 
- ←→ pick   Space choose   Tab next   ? ask                                      q close
+ ←→ pick   Space choose   Tab next   ? ask   ⌥click ask about it              q close

@@ -31,4 +31,4 @@
 
 
 
- ←→ key   Enter press   C copy the command   ? ask                              q close
+ ←→ key   Enter press   C copy the command   ? ask   ⌥click ask about it      q close

@@ -187,3 +187,12 @@ fn ask_mode_takes_the_help_pointer_and_modifier_clicks_need_the_flag() {
     assert!(off.tty.is_empty());
     assert!(off.frame().plain().contains("◉ Fixed 1 s"), "it picked the option");
 }
+
+#[test]
+fn the_key_bar_names_option_click_with_asks_only() {
+    let mut a = app(true, &["goahead"]);
+    let bar = a.frame().plain().lines().last().unwrap().to_owned();
+    assert!(bar.contains("⌥click\u{e0b4} ask about it"), "{bar}");
+    let mut off = app(false, &["goahead"]);
+    assert!(!off.frame().plain().contains("⌥click"));
+}
