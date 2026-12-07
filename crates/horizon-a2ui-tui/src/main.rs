@@ -35,8 +35,9 @@ Options:
   --probe                         print what the terminal supports as JSON and exit
   --probe-mouse                   measure which pointer modifiers and pointer shapes reach the app here:
                                   follow the steps on screen, then a JSON summary goes to stdout
-  --probe-graphics                draw a test picture with kitty graphics, iTerm2 inline images and sixel
-                                  in turn, ask whether each shows, and print a JSON summary
+  --probe-graphics                draw a test picture with kitty graphics (placed, as Unicode placeholders,
+                                  under text), iTerm2 inline images and sixel in turn, ask whether each
+                                  shows, and print a JSON summary
   -h, --help                      this help
   -V, --version                   the version
 ";

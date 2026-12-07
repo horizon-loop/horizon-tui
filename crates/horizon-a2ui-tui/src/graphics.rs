@@ -3,7 +3,6 @@
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -64,30 +63,34 @@ pub fn parse(reply: &str) -> Answers {
 }
 
 /// Asks the terminal on /dev/tty: kitty graphics, iTerm2's cell size, the cell size in pixels, then the device
-/// attributes, whose answer every terminal sends and ends the wait. At most `timeout`.
+/// attributes, whose answer every terminal sends and ends the wait. At most `timeout`; reads with poll(2), so nothing
+/// is left reading /dev/tty afterwards (a reader thread would take the next key).
 pub fn query(timeout: Duration) -> io::Result<Answers> {
+    use std::os::fd::AsRawFd;
     let mut tty = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
     enable_raw_mode()?;
     let sent = tty.write_all(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b]1337;ReportCellSize\x07\x1b[16t\x1b[c");
-    let mut reader = tty.try_clone()?;
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 512];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                break;
-            }
-        }
-    });
     let start = Instant::now();
     let mut got = Vec::new();
-    while start.elapsed() < timeout {
-        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(20)) {
-            got.extend(chunk);
-            let s = String::from_utf8_lossy(&got);
-            if s.contains("\x1b[?") && s[s.find("\x1b[?").unwrap_or(0)..].contains('c') {
-                break;
-            }
+    let mut buf = [0u8; 512];
+    while sent.is_ok() {
+        let left = timeout.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        let mut fds = libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid pollfd for the open tty, for the call's duration
+        let ready = unsafe { libc::poll(&mut fds, 1, left.as_millis().max(1) as libc::c_int) };
+        if ready <= 0 {
+            break;
+        }
+        match tty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+        }
+        let s = String::from_utf8_lossy(&got);
+        if s.find("\x1b[?").is_some_and(|i| s[i..].contains('c')) {
+            break;
         }
     }
     disable_raw_mode()?;
@@ -139,6 +142,40 @@ fn kitty(pix: &[u8]) -> String {
             s.push_str(&format!("\x1b_Gm={more};{c}\x1b\\"));
         }
     }
+    s
+}
+
+/// Row and column numbers for kitty's Unicode placeholders, as combining marks (the protocol's own table, first 12).
+const DIACRITICS: [char; 12] = [
+    '\u{0305}', '\u{030D}', '\u{030E}', '\u{0310}', '\u{0312}', '\u{033D}', '\u{033E}', '\u{033F}', '\u{0346}',
+    '\u{034A}', '\u{034B}', '\u{034C}',
+];
+
+/// The kitty protocol's Unicode placeholders: the image is sent once as a virtual placement (U=1) of 12x3 cells, then
+/// shown by text, U+10EEEE per cell with its row and column, coloured with the image id. Such an image scrolls,
+/// clips and redraws as text does: the way a cell renderer would place pictures.
+fn kitty_placeholders(pix: &[u8]) -> String {
+    let mut s = kitty(pix).replacen("a=T,", "a=T,U=1,i=7,c=12,r=3,", 1);
+    for (r, rd) in DIACRITICS.iter().take(3).enumerate() {
+        s.push_str("\x1b[38;5;7m");
+        for cd in DIACRITICS.iter() {
+            s.push('\u{10EEEE}');
+            s.push(*rd);
+            s.push(*cd);
+        }
+        s.push_str("\x1b[39m");
+        if r < 2 {
+            s.push_str("\r\n");
+        }
+    }
+    s
+}
+
+/// The picture placed under text (z=-1), then text written over the same cells: the way a rich pane would draw a
+/// card's fill, corners and rings in pixels while its words stay terminal text.
+fn kitty_under_text(pix: &[u8]) -> String {
+    let mut s = kitty(pix).replacen("a=T,", "a=T,C=1,z=-1,", 1);
+    s.push_str("\x1b[2C\x1b[1mText over the picture\x1b[22m\r\n  stays text: select it");
     s
 }
 
@@ -248,7 +285,13 @@ pub fn interactive() -> io::Result<String> {
     let pix = pixels();
     let mut tty = OpenOptions::new().write(true).open("/dev/tty")?;
     let mut seen = Vec::new();
-    for (name, seq) in [("kitty", kitty(&pix)), ("iterm2", iterm2(&pix)), ("sixel", sixel(&pix))] {
+    for (name, seq) in [
+        ("kitty", kitty(&pix)),
+        ("kittyPlaceholders", kitty_placeholders(&pix)),
+        ("kittyUnderText", kitty_under_text(&pix)),
+        ("iterm2", iterm2(&pix)),
+        ("sixel", sixel(&pix)),
+    ] {
         write!(tty, "\x1b[2J\x1b[H{name}: a 96x48 px gradient with a white ring should show below.\r\n\r\n")?;
         tty.write_all(seq.as_bytes())?;
         write!(tty, "\r\n\r\n\r\n\r\n\r\nDoes the picture show? y or n (q to stop)\r\n")?;
