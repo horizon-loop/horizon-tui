@@ -143,3 +143,27 @@ fn a_question_with_its_pick_open() {
     let Some(horizon_tui::Color::Rgb(tint)) = rich.tok(Tok::AccentTint, group) else { panic!("a tint") };
     assert!(rich.chrome.iter().any(|c| matches!(c, Shape::Rect { fill: Some(f), .. } if *f == tint)), "the tint");
 }
+
+#[test]
+fn rich_option_rows_are_as_tall_as_horizonuis() {
+    let opt = |id: &str, label: &str| QOption { id: id.into(), label: label.into(), ..Default::default() };
+    let q = |rich: bool| QuestionView {
+        title: "Which retry policy?".into(),
+        options: vec![opt("a", "Backoff"), opt("b", "Fixed"), opt("c", "Fail fast")],
+        rich,
+        ..Default::default()
+    };
+    // three options and Other: three partings, each two rows instead of one
+    assert_eq!(q(true).height(60), q(false).height(60) + 3);
+    let mut s = Screen::with_default_base(70, 40, Scheme::Dark, Depth::TrueColor);
+    s.rich = true;
+    question(&mut s, 3, 2, 60, &q(true));
+    let row_of = |label: &str| s.plain().lines().position(|l| l.contains(label)).unwrap() as f32;
+    let (a, b, c) = (row_of("Backoff"), row_of("Fixed"), row_of("Fail fast"));
+    assert_eq!((b - a, c - b), (3.0, 3.0), "an option every three rows");
+    // the hairline between two options sits on the boundary halfway between their texts' middles
+    let lines: Vec<f32> =
+        s.chrome.iter().filter_map(|sh| if let Shape::Line { y, .. } = sh { Some(*y + 0.5) } else { None }).collect();
+    assert!(lines.contains(&(a + 2.0)) && lines.contains(&(b + 2.0)), "{lines:?}");
+    assert!(lines.iter().all(|y| y.fract() == 0.0), "on row boundaries: {lines:?}");
+}

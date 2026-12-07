@@ -1352,6 +1352,8 @@ pub struct QuestionView {
     pub key_label: String,
     /// Draw the answer key (false when the host draws its own).
     pub show_key: bool,
+    /// The rich mode: option rows as tall as HorizonUI's (two rows between options, the hairline between them).
+    pub rich: bool,
 }
 
 impl Default for QuestionView {
@@ -1372,6 +1374,7 @@ impl Default for QuestionView {
             status_line: "1 picked · not sent yet".into(),
             key_label: "Send answer".into(),
             show_key: true,
+            rich: false,
         }
     }
 }
@@ -1399,11 +1402,12 @@ impl QuestionView {
     fn rows(&self, w: i32) -> Vec<(QRow, Option<usize>, i32, bool)> {
         let (half, pw) = gains_costs(w);
         let picked = |id: &str| self.value.iter().any(|v| v == id);
+        let sep = if self.rich { 2 } else { 1 };
         let mut rows = Vec::new();
         for (i, o) in self.options.iter().enumerate() {
             let tinted = picked(&o.id);
             if i > 0 {
-                rows.push((QRow::Sep, None, 1, false));
+                rows.push((QRow::Sep, None, sep, false));
             }
             rows.push((QRow::Opt, Some(i), 1, tinted));
             if self.open.as_deref() == Some(o.id.as_str()) {
@@ -1425,7 +1429,7 @@ impl QuestionView {
         }
         if self.allow_other {
             if !rows.is_empty() {
-                rows.push((QRow::Sep, None, 1, false));
+                rows.push((QRow::Sep, None, sep, false));
             }
             rows.push((QRow::Other, None, 1, picked("other")));
             rows.push((QRow::Gap, None, 1, false));
@@ -1466,12 +1470,12 @@ impl QuestionView {
     }
 }
 
-/// The rich mode's tint behind picked rows `y0..y1`: from half a row above to half a row below, a pixel inside the
-/// group's line, rounded (12 px) where it meets the group's top or bottom; its cells marked with the tint.
+/// The rich mode's tint behind picked rows, from row position `a` to `b` (fractions: it reaches the hairlines and
+/// the group's edges), a pixel inside the group's line, rounded (12 px) where it meets the group's top or bottom;
+/// the whole rows inside it marked with the tint.
 #[allow(clippy::too_many_arguments)]
-fn tint_band(s: &mut Screen, x: i32, w: i32, y0: i32, y1: i32, top: bool, bottom: bool, tint: Option<Color>) {
+fn tint_band(s: &mut Screen, x: i32, w: i32, (a, b): (f32, f32), top: bool, bottom: bool, tint: Option<Color>) {
     let (fx, fw) = (x as f32 + 0.12, w as f32 - 0.24);
-    let (a, b) = (y0 as f32 - 0.5, y1 as f32 + 0.5);
     match (top, bottom) {
         (false, false) => rect_shape(s, fx, a, fw, b - a, 0.0, tint, None),
         (true, true) => rect_shape(s, fx, a, fw, b - a, 12.0, tint, None),
@@ -1485,6 +1489,7 @@ fn tint_band(s: &mut Screen, x: i32, w: i32, y0: i32, y1: i32, top: bool, bottom
             rect_shape(s, fx, (b - 2.0).max(a), fw, (b - a).min(2.0), 12.0, tint, None);
         }
     }
+    let (y0, y1) = (a.ceil() as i32, b.floor() as i32);
     s.mark(x, y0, w, y1 - y0, tint);
 }
 
@@ -1519,28 +1524,43 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     s.region("options", x, cy, w, body_h + 2);
     let n = (w - 2).max(0) as usize;
     let group_line = if s.rich { s.tok(Tok::Line, fill) } else { None };
-    block(s, x, cy, w, body_h + 2, fill, group_line, 12.0);
     let tints: Vec<bool> = rows.iter().map(|r| r.3).collect();
     if s.rich {
-        // the picked rows' tint: bands from half a row above a run to half a row below it, inside the group's line,
-        // round where the run meets the group's top or bottom
+        // HorizonUI's option rows: 12 px above and below each row's text (1.4 rows from its middle to the hairline
+        // or the group's edge); the hairlines sit between the two rows that part options
+        let mut starts = Vec::with_capacity(rows.len());
         let mut ry = cy + 1;
-        let mut run: Option<i32> = None;
-        for (k, r) in rows.iter().enumerate() {
-            let tinted = r.3 || (r.0 == QRow::Sep && k > 0 && tints[k - 1] && tints.get(k + 1) == Some(&true));
+        for r in &rows {
+            starts.push(ry);
+            ry += r.2;
+        }
+        let texts: Vec<i32> =
+            rows.iter().zip(&starts).filter(|(r, _)| matches!(r.0, QRow::Opt | QRow::Other)).map(|(_, y)| *y).collect();
+        let (first, last) = (texts.first().copied().unwrap_or(cy + 1), texts.last().copied().unwrap_or(cy + 1));
+        let (top, bottom) = (first as f32 + 0.5 - 1.4, last as f32 + 0.5 + 1.4);
+        rect_shape(s, x as f32, top, w as f32, bottom - top, 12.0, fill, group_line);
+        s.mark(x, cy, w, body_h + 2, fill);
+        // the picked rows' tint, from the hairline (or the group's edge) above to the one below
+        let mut run: Option<usize> = None;
+        for k in 0..=rows.len() {
+            let tinted = rows
+                .get(k)
+                .is_some_and(|r| r.3 || (r.0 == QRow::Sep && k > 0 && tints[k - 1] && tints.get(k + 1) == Some(&true)));
             match (tinted, run) {
-                (true, None) => run = Some(ry),
-                (false, Some(start)) => {
-                    tint_band(s, x, w, start, ry, start == cy + 1, false, tint);
+                (true, None) => run = Some(k),
+                (false, Some(a)) => {
+                    let at_top = starts[a] == first;
+                    let at_bottom = rows.get(k).is_none_or(|r| r.0 != QRow::Sep);
+                    let y0 = if at_top { top } else { starts[a] as f32 - 1.0 };
+                    let y1 = if at_bottom { bottom } else { starts[k] as f32 + 1.0 };
+                    tint_band(s, x, w, (y0, y1), at_top, at_bottom, tint);
                     run = None;
                 }
                 _ => {}
             }
-            ry += r.2;
         }
-        if let Some(start) = run {
-            tint_band(s, x, w, start, ry, start == cy + 1, true, tint);
-        }
+    } else {
+        block(s, x, cy, w, body_h + 2, fill, group_line, 12.0);
     }
     // where a tinted run meets a hairline row, the group's top or its bottom, the tint ends in half rows
     let edge = |s: &mut Screen, yy: i32, above: bool, below: bool, top: bool, bottom: bool| -> bool {
@@ -1593,11 +1613,17 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         if kind == QRow::Sep {
             let above = k > 0 && tints[k - 1];
             let below = tints.get(k + 1).copied().unwrap_or(false);
-            // the rich mode draws the hairline between every two rows, tinted or not (board f2's rich column)
-            if s.rich || !edge(s, ry, above, below, false, false) {
+            // the rich mode draws the hairline between every two options, tinted or not, at the boundary of the two
+            // rows that part them
+            if s.rich {
+                let c = s.fgc(Tok::LineSoft, fill);
+                if let Some(color) = rgb(c) {
+                    s.chrome.push(Shape::Line { x: (x + 1) as f32, y: ry as f32 + 0.5, w: (w - 2) as f32, color });
+                }
+            } else if !edge(s, ry, above, below, false, false) {
                 hline(s, x + 1, ry, w - 2, Tok::LineSoft, "─");
             }
-            ry += 1;
+            ry += h;
             continue;
         }
         if tinted && tint.is_some() && !s.rich {

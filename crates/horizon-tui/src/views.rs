@@ -774,6 +774,7 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         format!("{count} picked · not sent yet")
     };
     let q = QuestionView {
+        rich: s.rich,
         title: el.str("title").to_owned(),
         description: el.str("description").to_owned(),
         options,
