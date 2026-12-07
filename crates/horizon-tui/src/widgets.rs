@@ -57,6 +57,15 @@ pub fn md(s: &mut Screen, x: i32, y: i32, w: i32, text: &str, fg: Tok, bold: boo
                     continue;
                 }
                 let under = s.bg_at(cx, ly);
+                if s.rich {
+                    // board f9: a sunken pill under the code's cells
+                    let well = s.tok(sunk(s), under);
+                    pill_shape(s, cx, ly, width(t) + 2, well, None);
+                    let fg = s.tok(Tok::Fg, well);
+                    s.put(cx + 1, ly, t, fg, Bg::Keep, attrs);
+                    cx += width(t) + 2;
+                    continue;
+                }
                 let well = s.tok(Tok::Inset, under);
                 s.put(cx, ly, caps.0, well, Bg::Set(under), Attrs::NONE);
                 let fg = s.tok(Tok::Fg, well);
@@ -191,6 +200,18 @@ fn rgb(c: Option<Color>) -> Option<Rgb> {
     }
 }
 
+/// The sunken fill of a field, a code area or a segmented track: the inset black in dark; in light, the cells'
+/// white (on their grey card) or, in the rich mode on the web's white card, the field grey.
+fn sunk(s: &Screen) -> Tok {
+    if dark(s) {
+        Tok::Inset
+    } else if s.rich {
+        Tok::Field
+    } else {
+        Tok::Surface
+    }
+}
+
 /// Two colours a reader can't tell apart (OKLab distance under 0.02).
 fn near(a: Rgb, b: Rgb) -> bool {
     let ([l, a1, b1], [l2, a2, b2]) = (crate::color::oklab(a), crate::color::oklab(b));
@@ -245,6 +266,13 @@ pub fn side_focus(s: &mut Screen, x: i32, y: i32, w: i32) {
 /// A horizontal rule.
 pub fn hline(s: &mut Screen, x: i32, y: i32, w: i32, tok: Tok, ch: &str) {
     let c = s.fgc(tok, s.bg_at(x, y));
+    if s.rich
+        && ch == "─"
+        && let Some(color) = rgb(c)
+    {
+        s.chrome.push(Shape::Line { x: x as f32, y: y as f32, w: w as f32, color });
+        return;
+    }
     s.put(x, y, &ch.repeat(w.max(0) as usize), c, Bg::Keep, Attrs::NONE);
 }
 
@@ -257,12 +285,145 @@ pub fn scrollbar(s: &mut Screen, x: i32, y: i32, h: i32, start: i32, size: i32) 
     }
 }
 
+// ---------- the rich mode: pixels under the text ----------
+
+/// The boards' rich radii, in pixels at a 17 px row: a pill's ends, a focus ring's.
+const PILL_R: f32 = 7.14;
+const RING_R: f32 = 11.56;
+
+/// A rich-mode rounded rectangle from cell colours (ANSI colours have none: 16-colour panes draw no chrome).
+#[allow(clippy::too_many_arguments)]
+fn rect_shape(s: &mut Screen, x: f32, y: f32, w: f32, h: f32, r: f32, fill: Option<Color>, line: Option<Color>) {
+    if fill.is_none() && line.is_none() {
+        return;
+    }
+    s.chrome.push(Shape::rect(x, y, w, h, r, rgb(fill), rgb(line)));
+}
+
+/// A filled block over rows `y..y + h` (its notch rows included): in cells ▗▄▖, the fill, ▝▀▘; in the rich mode a
+/// rounded rectangle (`r` px, a 1 px `line`) from the middle of its first row to the middle of its last, its cells
+/// marked with the fill.
+#[allow(clippy::too_many_arguments)]
+pub fn block(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, fill: Option<Color>, line: Option<Color>, r: f32) {
+    if s.rich {
+        rect_shape(s, x as f32, y as f32 + 0.5, w as f32, (h - 1) as f32, r, fill, line);
+        if fill.is_some() {
+            s.mark(x, y, w, h, fill);
+        }
+        return;
+    }
+    if fill.is_none() {
+        return;
+    }
+    let n = (w - 2).max(0) as usize;
+    let top = s.bg_at(x, y);
+    s.put(x, y, &format!("▗{}▖", "▄".repeat(n)), fill, Bg::Set(top), Attrs::NONE);
+    s.fill(x, y + 1, w, h - 2, fill);
+    let bottom = s.bg_at(x, y + h - 1);
+    s.put(x, y + h - 1, &format!("▝{}▘", "▀".repeat(n)), fill, Bg::Set(bottom), Attrs::NONE);
+}
+
+/// The rich mode's pill: a rounded rectangle across `w` cells of row `y`, a little inside the cell edges, its cells
+/// marked with the fill.
+fn pill_shape(s: &mut Screen, x: i32, y: i32, w: i32, fill: Option<Color>, line: Option<Color>) {
+    rect_shape(s, x as f32 + 0.1, y as f32 + 0.08, w as f32 - 0.2, 0.84, PILL_R, fill, line);
+    if fill.is_some() {
+        s.mark(x, y, w, 1, fill);
+    }
+}
+
+/// The Lucide icon the rich mode draws for an icon glyph (Unicode, or Nerd Font's Material Design one).
+pub fn lucide_name(glyph: &str) -> Option<&'static str> {
+    Some(match glyph {
+        "✓" | "\u{F012C}" => "check",
+        "◶" | "\u{F0150}" => "clock",
+        "⊘" | "\u{F073A}" => "ban",
+        "✕" | "\u{F0156}" => "x",
+        "✎" | "\u{F0CB6}" => "pencil",
+        "▶" | "\u{F040A}" => "play",
+        "➜" | "\u{F048A}" => "send-horizontal",
+        "⊕" | "\u{F059F}" => "globe",
+        "↑" | "\u{F005D}" => "arrow-up",
+        "↓" | "\u{F0045}" => "arrow-down",
+        "⚠" | "\u{F002A}" => "triangle-alert",
+        "ℹ" | "\u{F02FD}" => "info",
+        "⌸" | "\u{F0219}" => "file-text",
+        "◫" | "\u{F018F}" => "copy",
+        "▾" | "\u{F0140}" => "chevron-down",
+        "▴" | "\u{F0143}" => "chevron-up",
+        "⋯" | "\u{F0365}" => "message-square",
+        "⊡" | "\u{F0976}" => "image",
+        "⌕" | "\u{F0349}" => "search",
+        "⌫" | "\u{F0A7A}" => "trash-2",
+        "↗" | "\u{F0337}" => "link",
+        "✶" | "\u{F04CE}" => "star",
+        "+" => "plus",
+        "\u{F0718}" => "git-commit-horizontal",
+        "\u{F0552}" => "upload",
+        "\u{F05D6}" => "circle-alert",
+        _ => return None,
+    })
+}
+
+/// An icon at (x, y): its glyph in the pane's icon set, or in the rich mode Lucide's drawing under a blank cell.
+pub fn icon_at(s: &mut Screen, x: i32, y: i32, glyph: &str, color: Option<Color>) {
+    if s.rich
+        && let (Some(name), Some(c)) = (lucide_name(glyph), rgb(color))
+    {
+        s.chrome.push(Shape::Icon { x: x as f32, y: y as f32, name, color: c });
+        s.put(x, y, " ", None, Bg::Keep, Attrs::NONE);
+        return;
+    }
+    let g = nf(s, glyph);
+    s.put(x, y, g, color, Bg::Keep, Attrs::NONE);
+}
+
+/// A radio at (x, y): ◉ in fg or ○ in line-strong (Nerd Font's radiobox_marked and filled circle); in the rich mode
+/// the web's: an ink disc with an on-ink dot, or an inset disc with a line.
+pub fn radio(s: &mut Screen, x: i32, y: i32, on: bool) {
+    if s.rich {
+        let (fx, fy) = (x as f32, y as f32);
+        if on {
+            let ink = rgb(s.tok(Tok::Ink, None));
+            let dot = rgb(s.tok(Tok::OnInk, None));
+            s.chrome.push(Shape::Circle { x: fx, y: fy, r: 7.0, fill: ink, line: None });
+            s.chrome.push(Shape::Circle { x: fx, y: fy, r: 2.6, fill: dot, line: None });
+        } else {
+            let fill = rgb(s.tok(Tok::Inset, None));
+            let line = rgb(s.tok(Tok::Line, None));
+            s.chrome.push(Shape::Circle { x: fx, y: fy, r: 7.0, fill, line });
+        }
+        s.put(x, y, " ", None, Bg::Keep, Attrs::NONE);
+        return;
+    }
+    let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
+    s.put(x, y, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
+}
+
 // ---------- pills ----------
 
 /// The focus ring around the one-row span x0..=x1: thin half circles in the cells left and right, ▁ along the
 /// bottom of the row above and ▔ along the top of the row below. Without round glyphs: ▕ ▏ for the sides.
 pub fn ring_around(s: &mut Screen, x0: i32, x1: i32, y: i32) {
     let ring = s.fgc(Tok::FocusRing, None);
+    if s.rich {
+        // a 2 px ring around the pill, as the boards' rich columns draw it
+        if let Some(c) = rgb(ring) {
+            s.chrome.push(Shape::Rect {
+                x: x0 as f32 - 0.35,
+                y: y as f32 - 0.18,
+                w: (x1 - x0) as f32 + 1.7,
+                h: 1.36,
+                r: RING_R,
+                fill: None,
+                line: Some(c),
+                line_w: 2.0,
+                line_alpha: 1.0,
+                dash: false,
+            });
+        }
+        return;
+    }
     let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
     let b = s.bg_at(x0 - 1, y);
     s.put(x0 - 1, y, l, ring, Bg::Set(b), Attrs::NONE);
@@ -296,6 +457,20 @@ pub fn pill(
     let inner: Vec<&Span> =
         if pad { padding.iter().chain(spans.iter()).chain(padding.iter()).collect() } else { spans.iter().collect() };
     let n: i32 = inner.iter().map(|(t, _, _)| width(t)).sum();
+    if s.rich && !rev {
+        pill_shape(s, x, y, n + 2, fill, None);
+        let mut cx = x + 1;
+        for (t, fg, attrs) in inner {
+            cx += s.put(cx, y, t, *fg, Bg::Keep, *attrs);
+        }
+        if focused {
+            ring_around(s, x, x + n + 1, y);
+        }
+        if let Some(nm) = name {
+            s.region(nm, x, y, n + 2, 1);
+        }
+        return n + 2;
+    }
     let has = fill.is_some() || rev;
     let cap = if rev { None } else { fill };
     if has {
@@ -396,7 +571,11 @@ pub fn key(
             s.tok(fg_tok, fill.or(under))
         };
     }
-    pill(s, x, y, &[span(text, fg, bold)], fill, focused, false, name, true)
+    let w = pill(s, x, y, &[span(text, fg, bold)], fill, focused, false, name, true);
+    if s.rich && !icon.is_empty() {
+        icon_at(s, x + 2, y, icon, fg);
+    }
+    w
 }
 
 /// A badge's colour family.
@@ -474,7 +653,11 @@ pub fn badge(s: &mut Screen, x: i32, y: i32, label: &str, tone: Tone, icon: &str
     }
     let tint = s.tok(tint_tok, s.bg_at(x, y));
     let fg = s.tok(fg_tok, tint);
-    pill(s, x, y, &[span(text, fg, Attrs::NONE)], tint, false, false, name, false)
+    let w = pill(s, x, y, &[span(text, fg, Attrs::NONE)], tint, false, false, name, false);
+    if s.rich && !icon.is_empty() {
+        icon_at(s, x + 1, y, icon, fg);
+    }
+    w
 }
 
 /// A neutral chip (fidelity board f5): a key-top pill (well in light), the icon in subtle, the label in muted, an
@@ -510,7 +693,12 @@ pub fn tag(
     }
     let fill = s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, s.bg_at(x, y));
     let spans: Vec<Span> = parts.into_iter().map(|(t, k)| span(t, s.tok(k, fill), Attrs::NONE)).collect();
-    pill(s, x, y, &spans, fill, focused, false, name, false)
+    let w = pill(s, x, y, &spans, fill, focused, false, name, false);
+    if s.rich && !icon.is_empty() {
+        let c = s.tok(Tok::FgSubtle, fill);
+        icon_at(s, x + 1, y, icon, c);
+    }
+    w
 }
 
 /// SegmentedControl, cell for cell as fidelity board f4: a sunken track pill; each segment its text with two cells
@@ -529,12 +717,15 @@ pub fn segmented(
 ) -> i32 {
     let under = s.bg_at(x, y);
     let (lc, rc) = if s.round { ROUND } else { HALF };
-    let track = if s.is16() { None } else { s.tok(if dark(s) { Tok::Inset } else { Tok::Surface }, under) };
+    let track = if s.is16() { None } else { s.tok(sunk(s), under) };
     let raised = if s.is16() { None } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Surface }, track) };
     let texts: Vec<String> =
         options.iter().map(|(l, i)| if i.is_empty() { (*l).to_owned() } else { format!("{} {l}", nf(s, i)) }).collect();
     let w = segmented_width(options);
-    if track.is_some() {
+    if s.rich {
+        let line = s.tok(Tok::LineSoft, track);
+        pill_shape(s, x, y, w, track, line);
+    } else if track.is_some() {
         s.put(x, y, lc, track, Bg::Set(under), Attrs::NONE);
         s.fill(x + 1, y, w - 2, 1, track);
         s.put(x + w - 1, y, rc, track, Bg::Set(under), Attrs::NONE);
@@ -543,7 +734,12 @@ pub fn segmented(
     let mut cx = x + 1;
     for (i, t) in texts.iter().enumerate() {
         let sw = width(t) + 4;
-        if selected == Some(i) {
+        let on = selected == Some(i);
+        if on && s.rich {
+            pill_shape(s, cx, y, sw, raised, None);
+            let fg = s.tok(Tok::Fg, raised);
+            s.put(cx + 2, y, t, fg, Bg::Keep, Attrs::NONE);
+        } else if on {
             if s.is16() {
                 s.put(cx + 2, y, t, None, Bg::Keep, Attrs::REVERSE);
             } else {
@@ -562,6 +758,10 @@ pub fn segmented(
                 s.fgc(Tok::FgMuted, track)
             };
             s.put(cx + 2, y, t, fg, Bg::Keep, Attrs::NONE);
+        }
+        if s.rich && !options[i].1.is_empty() {
+            let fg = if on { s.tok(Tok::Fg, raised) } else { s.fgc(Tok::FgMuted, track) };
+            icon_at(s, cx + 2, y, options[i].1, fg);
         }
         if focused == Some(i) {
             ring = Some((cx + 1, cx + sw - 2));
@@ -687,9 +887,17 @@ pub fn field(s: &mut Screen, x: i32, y: i32, w: i32, f: &FieldView, name: Option
         } else {
             Tok::Surface
         };
+        let tok = if s.rich { sunk(s) } else { tok };
         fill = s.tok(tok, under);
         let edge = if f.focused { ring } else { fill };
-        if rows == 1 {
+        if s.rich {
+            let line = if f.focused { ring } else { s.tok(Tok::LineSoft, fill) };
+            if rows == 1 {
+                pill_shape(s, x, fy, w, fill, line);
+            } else {
+                block(s, x, fy, w, rows + 2, fill, line, 10.0);
+            }
+        } else if rows == 1 {
             let (lc, rc) = if s.round { ROUND } else { HALF };
             s.put(x, fy, lc, edge, Bg::Set(under), Attrs::NONE);
             s.fill(x + 1, fy, w - 2, 1, fill);
@@ -750,16 +958,35 @@ pub fn file_drop(
     let lines = wrap_plain(hint, (w - 8).max(1));
     let h = (lines.len() as i32 + 3).max(5);
     let col = if focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, None) };
-    let dash = "┄".repeat((w - 2).max(0) as usize);
-    s.put(x, y, &format!("╭{dash}╮"), col, Bg::Keep, Attrs::NONE);
-    for i in 0..h {
-        s.put(x, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
-        s.put(x + w - 1, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
-    }
-    s.put(x, y + h + 1, &format!("╰{dash}╯"), col, Bg::Keep, Attrs::NONE);
     let mid = x + w.div_euclid(2);
     let c = s.fgc(Tok::FgMuted, None);
-    s.put(mid - 1, y + 1, if s.nerd { UPLOAD.0 } else { UPLOAD.1 }, c, Bg::Keep, Attrs::NONE);
+    if s.rich {
+        // a dashed rounded outline, 12 px corners, half a row in
+        if let Some(line) = rgb(col) {
+            s.chrome.push(Shape::Rect {
+                x: x as f32,
+                y: y as f32 + 0.5,
+                w: w as f32,
+                h: (h + 1) as f32,
+                r: 12.0,
+                fill: None,
+                line: Some(line),
+                line_w: 1.0,
+                line_alpha: 1.0,
+                dash: true,
+            });
+        }
+        icon_at(s, mid - 1, y + 1, UPLOAD.0, c);
+    } else {
+        let dash = "┄".repeat((w - 2).max(0) as usize);
+        s.put(x, y, &format!("╭{dash}╮"), col, Bg::Keep, Attrs::NONE);
+        for i in 0..h {
+            s.put(x, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
+            s.put(x + w - 1, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
+        }
+        s.put(x, y + h + 1, &format!("╰{dash}╯"), col, Bg::Keep, Attrs::NONE);
+        s.put(mid - 1, y + 1, if s.nerd { UPLOAD.0 } else { UPLOAD.1 }, c, Bg::Keep, Attrs::NONE);
+    }
     let c = s.fgc(Tok::Fg, None);
     s.put(mid - width(title).div_euclid(2), y + 2, title, c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::FgMuted, None);
@@ -781,6 +1008,23 @@ pub fn inline_alert(s: &mut Screen, x: i32, y: i32, w: i32, tone: Tone, title: &
     let (tint, tfg) = tone.toks();
     if s.is16() {
         card(s, x, y, w, h, None, None, tone.solid().ansi().map(Color::Ansi), None);
+    } else if s.rich {
+        // the tint with 10 px corners and the web's line in the tone at low alpha (board f8)
+        let f = s.tok(tint, under);
+        let line = rgb(s.tok(tone.solid(), None));
+        s.chrome.push(Shape::Rect {
+            x: x as f32,
+            y: y as f32 + 0.5,
+            w: w as f32,
+            h: (h + 1) as f32,
+            r: 10.0,
+            fill: rgb(f),
+            line,
+            line_w: 1.0,
+            line_alpha: 0.35,
+            dash: false,
+        });
+        s.mark(x, y, w, h + 2, f);
     } else {
         let f = s.tok(tint, under);
         let mid = |c: &str| c.repeat((w - 2).max(0) as usize);
@@ -791,7 +1035,7 @@ pub fn inline_alert(s: &mut Screen, x: i32, y: i32, w: i32, tone: Tone, title: &
     }
     // the icon, the title and the text all in the tone's text colour, as board f8
     let c = s.fgc(tfg, None);
-    s.put(x + 2, y + 1, nf(s, icon), c, Bg::Keep, Attrs::NONE);
+    icon_at(s, x + 2, y + 1, icon, c);
     s.put(x + 4, y + 1, title, c, Bg::Keep, Attrs::BOLD);
     for (i, line) in tl.iter().enumerate() {
         let t: String = line.iter().map(|(t, k)| if *k == Run::Code { format!("`{t}`") } else { t.clone() }).collect();
@@ -834,6 +1078,17 @@ pub fn code_block(
         let c = s.fgc(Tok::Line, None);
         s.put(x, y + 2, &format!("├{}┤", "─".repeat((w - 2).max(0) as usize)), c, Bg::Keep, Attrs::NONE);
         None
+    } else if s.rich {
+        // board f7's rich column: the panel with 12 px corners, the code area a square band from its header's foot
+        // to its bottom
+        let under = s.bg_at(x, y);
+        let panel = s.tok(if dark(s) { Tok::Panel } else { Tok::Canvas }, under);
+        let code_bg = s.tok(if dark(s) { sunk(s) } else { Tok::Surface }, panel);
+        block(s, x, y, w, n + 4, panel, None, 12.0);
+        rect_shape(s, x as f32, y as f32 + 2.0, w as f32, n as f32 + 1.5, 0.0, code_bg, None);
+        s.mark(x, y + 2, w, n + 1, code_bg);
+        s.region("code", x, y, w, h + 2);
+        code_bg
     } else {
         // a notched panel; the code on a darker area below the header, as HorizonUI's CodeBlock
         let under = s.bg_at(x, y);
@@ -851,7 +1106,7 @@ pub fn code_block(
     caps(s, x + 2, y + 1, if lang.is_empty() { label } else { lang }, Tok::FgSubtle);
     // Copy as the web draws it: its icon and the word, no key around them
     let c = s.fgc(Tok::FgMuted, None);
-    s.put(x + w - 8, y + 1, nf(s, "◫"), c, Bg::Keep, Attrs::NONE);
+    icon_at(s, x + w - 8, y + 1, "◫", c);
     s.put(x + w - 6, y + 1, "Copy", c, Bg::Keep, Attrs::NONE);
     if copy_state == KeyState::Focused {
         ring_around(s, x + w - 8, x + w - 3, y + 1);
@@ -992,7 +1247,11 @@ pub fn collapsed(
 ) -> i32 {
     card_frame(s, x, y, w, 1, Some(name));
     let c = s.fgc(Tok::Success, None);
-    s.put(x + 3, y + 1, nf(s, "✓"), c, Bg::Keep, Attrs::BOLD);
+    if s.rich {
+        icon_at(s, x + 3, y + 1, "✓", c);
+    } else {
+        s.put(x + 3, y + 1, nf(s, "✓"), c, Bg::Keep, Attrs::BOLD);
+    }
     let c = s.fgc(Tok::Fg, None);
     let cx = x + 5 + s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD) + 2;
     badge(s, cx, y + 1, answer, Tone::Success, "✓", Some(&format!("{name}-answer")));
@@ -1170,6 +1429,28 @@ impl QuestionView {
     }
 }
 
+/// The rich mode's tint behind picked rows `y0..y1`: from half a row above to half a row below, a pixel inside the
+/// group's line, rounded (12 px) where it meets the group's top or bottom; its cells marked with the tint.
+#[allow(clippy::too_many_arguments)]
+fn tint_band(s: &mut Screen, x: i32, w: i32, y0: i32, y1: i32, top: bool, bottom: bool, tint: Option<Color>) {
+    let (fx, fw) = (x as f32 + 0.12, w as f32 - 0.24);
+    let (a, b) = (y0 as f32 - 0.5, y1 as f32 + 0.5);
+    match (top, bottom) {
+        (false, false) => rect_shape(s, fx, a, fw, b - a, 0.0, tint, None),
+        (true, true) => rect_shape(s, fx, a, fw, b - a, 12.0, tint, None),
+        // one rounded end: a rounded rect for it and a square one over the rest
+        (true, false) => {
+            rect_shape(s, fx, a, fw, (b - a).min(2.0), 12.0, tint, None);
+            rect_shape(s, fx, a + 1.0, fw, b - a - 1.0, 0.0, tint, None);
+        }
+        (false, true) => {
+            rect_shape(s, fx, a, fw, b - a - 1.0, 0.0, tint, None);
+            rect_shape(s, fx, (b - 2.0).max(a), fw, (b - a).min(2.0), 12.0, tint, None);
+        }
+    }
+    s.mark(x, y0, w, y1 - y0, tint);
+}
+
 /// The gains/costs panel's columns at question width `w`: the first column's width, the panel's.
 fn gains_costs(w: i32) -> (i32, i32) {
     let pw = w - 6;
@@ -1193,19 +1474,42 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     let head = card_head(s, x, y, w, &q.title, &q.description, None);
     let cy = y + head + 1;
     let under = s.bg_at(x, cy);
-    let fill = if s.is16() { None } else { s.tok(Tok::Surface, under) };
+    // the group: notched rows above and below and its fill between; in the rich mode a rounded block with a line,
+    // on the web's white in light
+    let group = if s.rich && !dark(s) { Tok::Raised } else { Tok::Surface };
+    let fill = if s.is16() { None } else { s.tok(group, under) };
     let tint = if s.is16() { None } else { s.tok(Tok::AccentTint, fill) };
     s.region("options", x, cy, w, body_h + 2);
     let n = (w - 2).max(0) as usize;
-    // the group: notched rows above and below, its fill between
-    if fill.is_some() {
-        s.put(x, cy, &format!("▗{}▖", "▄".repeat(n)), fill, Bg::Set(under), Attrs::NONE);
-        s.fill(x, cy + 1, w, body_h, fill);
-        s.put(x, cy + body_h + 1, &format!("▝{}▘", "▀".repeat(n)), fill, Bg::Set(under), Attrs::NONE);
-    }
+    let group_line = if s.rich { s.tok(Tok::Line, fill) } else { None };
+    block(s, x, cy, w, body_h + 2, fill, group_line, 12.0);
     let tints: Vec<bool> = rows.iter().map(|r| r.3).collect();
+    if s.rich {
+        // the picked rows' tint: bands from half a row above a run to half a row below it, inside the group's line,
+        // round where the run meets the group's top or bottom
+        let mut ry = cy + 1;
+        let mut run: Option<i32> = None;
+        for (k, r) in rows.iter().enumerate() {
+            let tinted = r.3 || (r.0 == QRow::Sep && k > 0 && tints[k - 1] && tints.get(k + 1) == Some(&true));
+            match (tinted, run) {
+                (true, None) => run = Some(ry),
+                (false, Some(start)) => {
+                    tint_band(s, x, w, start, ry, start == cy + 1, false, tint);
+                    run = None;
+                }
+                _ => {}
+            }
+            ry += r.2;
+        }
+        if let Some(start) = run {
+            tint_band(s, x, w, start, ry, start == cy + 1, true, tint);
+        }
+    }
     // where a tinted run meets a hairline row, the group's top or its bottom, the tint ends in half rows
     let edge = |s: &mut Screen, yy: i32, above: bool, below: bool, top: bool, bottom: bool| -> bool {
+        if s.rich {
+            return false;
+        }
         let Some(t) = tint else { return false };
         if above && below {
             s.fill(x, yy, w, 1, Some(t));
@@ -1224,6 +1528,24 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     };
     let arcs = |s: &mut Screen, yy: i32| {
         let ring = s.fgc(Tok::FocusRing, None);
+        if s.rich {
+            // the focus ring around the row, inside the group
+            if let Some(c) = rgb(ring) {
+                s.chrome.push(Shape::Rect {
+                    x: x as f32 + 0.15,
+                    y: yy as f32 - 0.1,
+                    w: w as f32 - 0.3,
+                    h: 1.2,
+                    r: 8.0,
+                    fill: None,
+                    line: Some(c),
+                    line_w: 2.0,
+                    line_alpha: 1.0,
+                    dash: false,
+                });
+            }
+            return;
+        }
         let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
         s.put(x, yy, l, ring, Bg::Keep, Attrs::NONE);
         s.put(x + w - 1, yy, r, ring, Bg::Keep, Attrs::NONE);
@@ -1234,13 +1556,14 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         if kind == QRow::Sep {
             let above = k > 0 && tints[k - 1];
             let below = tints.get(k + 1).copied().unwrap_or(false);
-            if !edge(s, ry, above, below, false, false) {
+            // the rich mode draws the hairline between every two rows, tinted or not (board f2's rich column)
+            if s.rich || !edge(s, ry, above, below, false, false) {
                 hline(s, x + 1, ry, w - 2, Tok::LineSoft, "─");
             }
             ry += 1;
             continue;
         }
-        if tinted && tint.is_some() {
+        if tinted && tint.is_some() && !s.rich {
             s.fill(x, ry, w, h, tint);
         }
         let o = oi.map(|i| &q.options[i]);
@@ -1252,12 +1575,16 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 if focus == Some(o.id.as_str()) {
                     if !s.is16() && !on {
                         let c = s.tok(Tok::Hover2, fill);
-                        s.fill(x, ry, w, 1, c);
+                        if s.rich {
+                            rect_shape(s, x as f32 + 0.12, ry as f32, w as f32 - 0.24, 1.0, 6.0, c, None);
+                            s.mark(x, ry, w, 1, c);
+                        } else {
+                            s.fill(x, ry, w, 1, c);
+                        }
                     }
                     arcs(s, ry);
                 }
-                let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
-                s.put(x + 2, ry, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
+                radio(s, x + 2, ry, on);
                 // what stays free on the right: the chevron, "Your pick" on the open pick, and `reserve` (an ask
                 // marker)
                 let right = x + w - 3 - if yours { 11 } else { 0 } - o.reserve;
@@ -1268,7 +1595,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 let mut cx = x + 5 + s.put(x + 5, ry, &label, c, Bg::Keep, Attrs::NONE);
                 if o.recommended && cx + 2 < right - 2 {
                     let c = s.fgc(Tok::Ai1, None);
-                    s.put(cx + 2, ry, nf(s, "✶"), c, Bg::Keep, Attrs::NONE);
+                    icon_at(s, cx + 2, ry, "✶", c);
                     cx += 3;
                     if cx + 1 + 11 < right - 2 {
                         cx += 1 + grad(s, cx + 1, ry, "Recommended", Attrs::NONE);
@@ -1286,7 +1613,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     s.put(x + w - 14, ry, "Your pick", c, Bg::Keep, Attrs::NONE);
                 }
                 let c = s.fgc(Tok::FgMuted, None);
-                s.put(x + w - 3, ry, nf(s, if is_open { "▴" } else { "▾" }), c, Bg::Keep, Attrs::NONE);
+                icon_at(s, x + w - 3, ry, if is_open { "▴" } else { "▾" }, c);
                 s.region(&format!("option-{}", o.id), x + 1, ry, w - 2, 1);
             }
             (QRow::Desc, Some(o)) => {
@@ -1299,10 +1626,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 } else {
                     let pu = s.bg_at(px, ry);
                     let pf = s.tok(if dark(s) { Tok::Inset } else { Tok::Surface }, pu);
-                    let m = (pw - 2).max(0) as usize;
-                    s.put(px, ry, &format!("▗{}▖", "▄".repeat(m)), pf, Bg::Set(pu), Attrs::NONE);
-                    s.fill(px, ry + 1, pw, h - 2, pf);
-                    s.put(px, ry + h - 1, &format!("▝{}▘", "▀".repeat(m)), pf, Bg::Set(pu), Attrs::NONE);
+                    block(s, px, ry, pw, h, pf, None, 10.0);
                     s.region("gains-costs", px, ry, pw, h);
                 }
                 let cols = [
@@ -1315,7 +1639,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     let mut ly = ry + 2;
                     for t in list {
                         let mc = s.fgc(mtok, None);
-                        s.put(cx, ly, nf(s, mark), mc, Bg::Keep, Attrs::NONE);
+                        icon_at(s, cx, ly, mark, mc);
                         for line in wrap_plain(t, col) {
                             let fc = s.fgc(Tok::Fg, None);
                             s.put(cx + 2, ly, &line, fc, Bg::Keep, Attrs::NONE);
@@ -1328,9 +1652,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 md(s, x + 5, ry, w - 7, &o.effort, Tok::FgSubtle, false, false);
             }
             (QRow::Other, _) => {
-                let on = picked("other");
-                let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
-                s.put(x + 2, ry, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
+                radio(s, x + 2, ry, picked("other"));
                 let c = s.fgc(Tok::Fg, None);
                 s.put(x + 5, ry, "Other", c, Bg::Keep, Attrs::NONE);
                 let f = FieldView {
@@ -1355,10 +1677,9 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         note = if room >= 12 { py_prefix(&note, room - 1) + "…" } else { String::new() };
     }
     let more_row = |s: &mut Screen, ry: i32, on: bool| {
-        let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
-        s.put(x + 2, ry, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
+        radio(s, x + 2, ry, on);
         let c = s.fgc(Tok::FgMuted, None);
-        s.put(x + 5, ry, nf(s, "⋯"), c, Bg::Keep, Attrs::NONE);
+        icon_at(s, x + 5, ry, "⋯", c);
         let c = s.fgc(Tok::Fg, None);
         s.put(x + 7, ry, "Tell me more", c, Bg::Keep, Attrs::BOLD);
         let c = s.fgc(Tok::FgMuted, None);
@@ -1370,11 +1691,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         let fh = q.more_field_h(w);
         let bu = s.bg_at(x, ry);
         let bf = if s.is16() { None } else { s.tok(Tok::Surface, bu) };
-        if bf.is_some() {
-            s.put(x, ry, &format!("▗{}▖", "▄".repeat(n)), bf, Bg::Set(bu), Attrs::NONE);
-            s.fill(x, ry + 1, w, fh + 3, bf);
-            s.put(x, ry + fh + 4, &format!("▝{}▘", "▀".repeat(n)), bf, Bg::Set(bu), Attrs::NONE);
-        }
+        let line = if s.rich { s.tok(Tok::Line, bf) } else { None };
+        block(s, x, ry, w, fh + 5, bf, line, 12.0);
         if focus == Some("more") {
             arcs(s, ry + 1);
         }
@@ -1394,13 +1712,17 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         ry += fh + 6;
     } else if q.allow_more {
         ry += 1;
-        // a rounded row: arcs at its ends, ▁ above and ▔ below
+        // a rounded row: arcs at its ends, ▁ above and ▔ below; in the rich mode a pill's outline
         let line = s.fgc(if focus == Some("more") { Tok::FocusRing } else { Tok::Line }, None);
-        let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
-        s.put(x, ry, l, line, Bg::Keep, Attrs::NONE);
-        s.put(x + w - 1, ry, r, line, Bg::Keep, Attrs::NONE);
-        s.put(x + 1, ry - 1, &"▁".repeat(n), line, Bg::Keep, Attrs::NONE);
-        s.put(x + 1, ry + 1, &"▔".repeat(n), line, Bg::Keep, Attrs::NONE);
+        if s.rich {
+            pill_shape(s, x, ry, w, None, line);
+        } else {
+            let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
+            s.put(x, ry, l, line, Bg::Keep, Attrs::NONE);
+            s.put(x + w - 1, ry, r, line, Bg::Keep, Attrs::NONE);
+            s.put(x + 1, ry - 1, &"▁".repeat(n), line, Bg::Keep, Attrs::NONE);
+            s.put(x + 1, ry + 1, &"▔".repeat(n), line, Bg::Keep, Attrs::NONE);
+        }
         more_row(s, ry, picked("more"));
         ry += 3;
     } else {
