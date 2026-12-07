@@ -4,7 +4,7 @@
 //!
 //! Every function draws at a position and returns the columns or rows it took; `dry` variants only measure.
 
-use crate::color::{Color, Scheme};
+use crate::color::{Color, Rgb, Scheme};
 use crate::screen::{Attrs, Bg, Screen, width};
 use crate::text::{Run, line_text, md_runs, wrap_plain, wrap_runs};
 use crate::theme::Tok;
@@ -140,6 +140,12 @@ pub fn outline(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&str
     card(s, x, y, w, h, None, None, None, name);
 }
 
+/// Two colours a reader can't tell apart (OKLab distance under 0.02).
+fn near(a: Rgb, b: Rgb) -> bool {
+    let ([l, a1, b1], [l2, a2, b2]) = (crate::color::oklab(a), crate::color::oklab(b));
+    ((l - l2).powi(2) + (a1 - a2).powi(2) + (b1 - b2).powi(2)).sqrt() < 0.02
+}
+
 /// A card, `h` rows inside: a raised fill with notched corners, ▗▄▖ above and ▝▀▘ below, so the fill starts half a
 /// row in, as HorizonUI's raised card sits on its canvas. Dark: the surface on the canvas; light (terminals are
 /// white): the canvas grey. 16 colours have no fills, so there it stays the rounded outline.
@@ -154,10 +160,7 @@ pub fn card_frame(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&
     let tok = if dark(s) {
         Tok::Surface
     } else {
-        let [l, a, b] = crate::color::oklab(Tok::Canvas.value(Scheme::Light).rgb);
-        let [l2, a2, b2] = crate::color::oklab(s.base);
-        let near = ((l - l2).powi(2) + (a - a2).powi(2) + (b - b2).powi(2)).sqrt() < 0.02;
-        if near { Tok::Surface } else { Tok::Canvas }
+        if near(s.base, Tok::Canvas.value(Scheme::Light).rgb) { Tok::Surface } else { Tok::Canvas }
     };
     let fill = s.tok(tok, under);
     let mid = (w - 2).max(0) as usize;
@@ -598,18 +601,55 @@ pub fn caret_at(lines: &[(String, usize)], caret: usize) -> (i32, i32) {
 
 pub fn field(s: &mut Screen, x: i32, y: i32, w: i32, f: &FieldView, name: Option<&str>) -> i32 {
     let rows = f.rows.max(1);
-    let h = rows + 2;
-    let under = s.bg_at(x, y);
-    let fill_tok = if dark(s) { Tok::Field } else { Tok::Well };
-    let fill = if s.is16() { None } else { s.tok(fill_tok, under) };
-    let ring = if f.focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, under) };
-    card(s, x, y, w, rows, fill.map(|_| fill_tok), None, ring, None);
+    let top = i32::from(!f.label.is_empty());
+    let h = top + if rows == 1 { 1 } else { rows + 2 };
+    let fy = y + top;
     if !f.label.is_empty() {
-        let c = if f.focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::FgMuted, None) };
-        s.put(x + 2, y, &format!(" {} ", f.label), c, Bg::Keep, Attrs::NONE);
+        let c = if f.focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::Fg, None) };
+        s.put(x, y, f.label, c, Bg::Keep, Attrs::BOLD);
+    }
+    let under = s.bg_at(x, fy);
+    let ring = s.fgc(Tok::FocusRing, None);
+    let mut fill = None;
+    if s.is16() {
+        if rows == 1 {
+            let c = if f.focused { ring } else { ansi(8) };
+            s.put(x, fy, "▕", c, Bg::Keep, Attrs::NONE);
+            s.put(x + w - 1, fy, "▏", c, Bg::Keep, Attrs::NONE);
+        } else {
+            card(s, x, fy, w, rows, None, None, if f.focused { ring } else { None }, None);
+        }
+    } else {
+        // sunken: the inset black in dark; in light, white on the card's grey, the field grey on white
+        let tok = if dark(s) {
+            Tok::Inset
+        } else if near(
+            match under {
+                Some(Color::Rgb(c)) => c,
+                _ => s.base,
+            },
+            Tok::Surface.value(Scheme::Light).rgb,
+        ) {
+            Tok::Field
+        } else {
+            Tok::Surface
+        };
+        fill = s.tok(tok, under);
+        let edge = if f.focused { ring } else { fill };
+        if rows == 1 {
+            let (lc, rc) = if s.round { ROUND } else { HALF };
+            s.put(x, fy, lc, edge, Bg::Set(under), Attrs::NONE);
+            s.fill(x + 1, fy, w - 2, 1, fill);
+            s.put(x + w - 1, fy, rc, edge, Bg::Set(under), Attrs::NONE);
+        } else {
+            let n = (w - 2).max(0) as usize;
+            s.put(x, fy, &format!("▗{}▖", "▄".repeat(n)), edge, Bg::Set(under), Attrs::NONE);
+            s.fill(x, fy + 1, w, rows, fill);
+            s.put(x, fy + rows + 1, &format!("▝{}▘", "▀".repeat(n)), edge, Bg::Set(under), Attrs::NONE);
+        }
     }
     let cur = cursor(s);
-    let (tx, ty, tw) = (x + 2, y + 1, w - 4);
+    let (tx, ty, tw) = (x + 2, if rows == 1 { fy } else { fy + 1 }, w - 4);
     if !f.value.is_empty() {
         let all = wrap_field(f.value, tw);
         let top = f.top.clamp(0, (all.len() as i32 - rows).max(0));
@@ -938,13 +978,13 @@ pub fn composer(s: &mut Screen, x: i32, y: i32, w: i32, agent: &str, note: &str,
     let f = FieldView { placeholder: &placeholder, focused, cursor: focused, ..Default::default() };
     field(s, x + 1, y, w - 2, &f, Some("composer"));
     let mut cx = x + 1;
-    cx += key(s, cx, y + 3, "Send", KeyVariant::Primary, KeyState::Default, "➜", Some("send")) + 2;
-    key(s, cx, y + 3, "Open in browser", KeyVariant::Ghost, KeyState::Default, "⊕", Some("browser"));
+    cx += key(s, cx, y + 2, "Send", KeyVariant::Primary, KeyState::Default, "➜", Some("send")) + 2;
+    key(s, cx, y + 2, "Open in browser", KeyVariant::Ghost, KeyState::Default, "⊕", Some("browser"));
     if !note.is_empty() {
         let c = s.fgc(Tok::FgSubtle, None);
-        s.put(x + w - width(note) - 1, y + 3, note, c, Bg::Keep, Attrs::NONE);
+        s.put(x + w - width(note) - 1, y + 2, note, c, Bg::Keep, Attrs::NONE);
     }
-    4
+    3
 }
 
 // ---------- Question ----------
@@ -1071,7 +1111,7 @@ impl QuestionView {
             if !rows.is_empty() {
                 rows.push((QRow::Sep, None, 1, false));
             }
-            rows.push((QRow::Other, None, 3, picked("other")));
+            rows.push((QRow::Other, None, 1, picked("other")));
         }
         rows
     }
@@ -1084,8 +1124,14 @@ impl QuestionView {
             + body
             + 2
             + if self.allow_more { 3 } else { 1 }
-            + if self.more_open() { self.more_rows(w) + 3 } else { 0 }
+            + if self.more_open() { self.more_field_h(w) + 1 } else { 0 }
             + 1
+    }
+
+    /// The Tell me more field's height: one row, or its rows in a notched block.
+    fn more_field_h(&self, w: i32) -> i32 {
+        let r = self.more_rows(w);
+        if r == 1 { 1 } else { r + 2 }
     }
 
     /// Rows of Tell me more's field: its text wrapped, 1 to 4.
@@ -1242,16 +1288,9 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             (QRow::Other, _) => {
                 let on = picked("other");
                 let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
-                s.put(
-                    x + 2,
-                    ry + 1,
-                    if on { "◉" } else { "○" },
-                    c,
-                    Bg::Keep,
-                    if on { Attrs::BOLD } else { Attrs::NONE },
-                );
+                s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
                 let c = s.fgc(Tok::Fg, None);
-                s.put(x + 4, ry + 1, "Other", c, Bg::Keep, Attrs::BOLD);
+                s.put(x + 4, ry, "Other", c, Bg::Keep, Attrs::BOLD);
                 let f = FieldView {
                     value: &q.other_text,
                     placeholder: "Your own answer",
@@ -1306,8 +1345,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 top: rows,
                 ..Default::default()
             };
-            field(s, x + 1, ry, w - 2, &f, Some("more-field"));
-            ry += rows + 3;
+            ry += field(s, x + 1, ry, w - 2, &f, Some("more-field")) + 1;
         }
     } else {
         ry += 1;

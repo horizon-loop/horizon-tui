@@ -12,11 +12,11 @@
      2. Run                                                   ✓ Done   ◶ Not yet   ⊘ Can't  
      payco listen --forward localhost:4242/webhooks
 
-     ╭─ The forwarding address it prints ────────────────────────────────────────────────────╮
-     │ payco.test/wh/…                                                                       │
-     ╰───────────────────────────────────────────────────────────────────────────────────────╯
+     The forwarding address it prints
+      payco.test/wh/…                                                                       
 
   ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘
+
 
 
 
