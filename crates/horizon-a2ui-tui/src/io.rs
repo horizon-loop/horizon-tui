@@ -29,6 +29,8 @@ fn open_tty() -> io::Result<File> {
 pub fn restore(mouse: bool) {
     if let Ok(mut tty) = open_tty() {
         if mouse {
+            // and the pointer shape back, where point and ask changed it (OSC 22; ignored elsewhere)
+            let _ = tty.write_all(b"\x1b]22;default\x07");
             let _ = execute!(tty, DisableMouseCapture);
         }
         let _ = execute!(tty, DisableBracketedPaste, LeaveAlternateScreen, cursor::Show);

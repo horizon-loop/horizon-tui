@@ -119,3 +119,71 @@ fn escape_cancels_and_asks_stay_off_without_the_flag() {
     key(&mut off, KeyCode::Char('?'), KeyModifiers::NONE);
     assert!(!off.frame().plain().contains("Ask about"));
 }
+
+fn mouse(a: &mut App, kind: MouseEventKind, (x, y): (u16, u16), modifiers: KeyModifiers) {
+    a.mouse(MouseEvent { kind, column: x, row: y, modifiers });
+    a.frame();
+}
+
+/// Where `text` starts on screen.
+fn at(a: &mut App, text: &str) -> (u16, u16) {
+    let shown = a.frame().plain();
+    shown
+        .lines()
+        .enumerate()
+        .find_map(|(y, l)| l.find(text).map(|x| (l[..x].chars().count() as u16, y as u16)))
+        .unwrap_or_else(|| panic!("{text:?} is on screen:\n{shown}"))
+}
+
+#[test]
+fn option_click_asks_about_what_it_lands_on() {
+    for held in [KeyModifiers::ALT, KeyModifiers::CONTROL] {
+        let mut a = app(true, &["options"]);
+        let p = at(&mut a, "Fixed 1 s");
+        mouse(&mut a, MouseEventKind::Down(MouseButton::Left), p, held);
+        assert!(a.frame().plain().contains("Ask about Option: Fixed 1 s, 5 tries"), "{held:?}");
+        assert!(out(&mut a).is_empty(), "the click picked nothing");
+        typed(&mut a, "why five?");
+        key(&mut a, KeyCode::Enter, KeyModifiers::NONE);
+        let lines = out(&mut a);
+        assert_eq!(lines[0]["ask"]["value"], "fixed");
+        assert_eq!(lines[0]["ask"]["text"], "why five?");
+    }
+}
+
+#[test]
+fn holding_option_over_an_element_shows_what_a_click_asks_and_the_help_pointer() {
+    let mut a = app(true, &["goahead"]);
+    let p = at(&mut a, "Not now");
+    mouse(&mut a, MouseEventKind::Moved, p, KeyModifiers::ALT);
+    let shown = a.frame().plain();
+    assert!(
+        shown.lines().last().unwrap().contains("⌥ click") && shown.contains("asks about Button: Not now"),
+        "{shown}"
+    );
+    assert_eq!(a.tty, vec!["\x1b]22;help\x07"], "the pointer takes the help shape once");
+    mouse(&mut a, MouseEventKind::Moved, (p.0 + 1, p.1), KeyModifiers::ALT);
+    assert_eq!(a.tty.len(), 1, "no repeat while it stays");
+    // ⌥ released: the highlight goes and the pointer comes back
+    mouse(&mut a, MouseEventKind::Moved, p, KeyModifiers::NONE);
+    assert!(!a.frame().plain().contains("⌥ click"));
+    assert_eq!(a.tty, vec!["\x1b]22;help\x07", "\x1b]22;default\x07"]);
+}
+
+#[test]
+fn ask_mode_takes_the_help_pointer_and_modifier_clicks_need_the_flag() {
+    let mut a = app(true, &["options"]);
+    key(&mut a, KeyCode::Char('A'), KeyModifiers::SHIFT);
+    assert_eq!(a.tty, vec!["\x1b]22;help\x07"]);
+    key(&mut a, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(a.tty, vec!["\x1b]22;help\x07", "\x1b]22;default\x07"]);
+
+    // without --asks a ⌥-click is a plain click and the pointer is never touched
+    let mut off = app(false, &["options"]);
+    let p = at(&mut off, "Fixed 1 s");
+    mouse(&mut off, MouseEventKind::Moved, p, KeyModifiers::ALT);
+    mouse(&mut off, MouseEventKind::Down(MouseButton::Left), p, KeyModifiers::ALT);
+    assert!(!off.frame().plain().contains("Ask about"));
+    assert!(off.tty.is_empty());
+    assert!(off.frame().plain().contains("◉ Fixed 1 s"), "it picked the option");
+}

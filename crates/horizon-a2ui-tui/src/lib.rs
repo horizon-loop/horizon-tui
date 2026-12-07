@@ -5,3 +5,4 @@ pub mod app;
 pub mod control;
 pub mod files;
 pub mod io;
+pub mod probe;

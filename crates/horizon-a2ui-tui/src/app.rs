@@ -69,6 +69,10 @@ pub struct App {
     marks: HashMap<String, HashMap<String, Vec<Mark>>>,
     ask_mode: bool,
     ask: Option<AskOpen>,
+    /// The element under the pointer while ⌥ (or ⌃) is held: it shows what a click would ask about.
+    hover: Option<Askable>,
+    /// The pointer is the help shape (OSC 22), as last written.
+    pointer_help: bool,
     status: Option<String>,
     notice: Option<String>,
     scroll: i32,
@@ -110,6 +114,8 @@ impl App {
             marks: HashMap::new(),
             ask_mode: false,
             ask: None,
+            hover: None,
+            pointer_help: false,
             status: None,
             notice: None,
             scroll: 0,
@@ -415,6 +421,12 @@ impl App {
     // ---------- keys ----------
 
     pub fn key(&mut self, k: KeyEvent) {
+        self.key_inner(k);
+        self.hover = None;
+        self.sync_pointer();
+    }
+
+    fn key_inner(&mut self, k: KeyEvent) {
         if k.kind == KeyEventKind::Release {
             return;
         }
@@ -784,6 +796,10 @@ impl App {
     }
 
     fn close(&mut self) {
+        if self.pointer_help {
+            self.pointer_help = false;
+            self.tty.push("\x1b]22;default\x07".into());
+        }
         if self.opts.data_changes {
             self.emit(line("close", json!({})));
         }
@@ -859,11 +875,45 @@ impl App {
 
     pub fn mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column as i32, m.row as i32);
+        // ⌥ (or ⌃, where a terminal turns ⌥ into something else) points and asks; Shift is the terminal's own
+        // selection and ⌘ never reaches a terminal app
+        let asking = self.opts.asks && m.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::CONTROL);
         match m.kind {
             MouseEventKind::ScrollDown => self.scroll_by(3),
             MouseEventKind::ScrollUp => self.scroll_by(-3),
+            MouseEventKind::Down(MouseButton::Left) if asking => {
+                self.hover = None;
+                self.ask_at(x, y);
+            }
             MouseEventKind::Down(MouseButton::Left) => self.click(x, y),
+            MouseEventKind::Moved | MouseEventKind::Drag(_) => {
+                self.hover = if asking { self.askable_at(x, y) } else { None };
+            }
             _ => {}
+        }
+        self.sync_pointer();
+    }
+
+    /// The innermost element a point-and-ask at (x, y) lands on.
+    fn askable_at(&self, x: i32, y: i32) -> Option<Askable> {
+        self.askables.iter().rev().find(|a| a.x <= x && x < a.x + a.w && a.y <= y && y < a.y + a.h).cloned()
+    }
+
+    /// Opens the ask field on the element at (x, y), as a click in ask mode does.
+    fn ask_at(&mut self, x: i32, y: i32) {
+        if let Some(a) = self.askable_at(x, y) {
+            self.ask_mode = false;
+            self.ask = Some(AskOpen { target: a, text: String::new(), caret: 0 });
+        }
+    }
+
+    /// The pointer takes the help shape (OSC 22) while a click would ask: in ask mode, or with ⌥ held over an
+    /// element. Terminals without OSC 22 ignore it; the highlight and the key bar say the same.
+    fn sync_pointer(&mut self) {
+        let help = self.opts.asks && self.ask.is_none() && (self.ask_mode || self.hover.is_some());
+        if help != self.pointer_help {
+            self.pointer_help = help;
+            self.tty.push(format!("\x1b]22;{}\x07", if help { "help" } else { "default" }));
         }
     }
 
@@ -874,11 +924,7 @@ impl App {
             return;
         }
         if self.ask_mode {
-            let hit = self.askables.iter().rev().find(|a| inside((a.x, a.y, a.w, a.h))).cloned();
-            if let Some(a) = hit {
-                self.ask_mode = false;
-                self.ask = Some(AskOpen { target: a, text: String::new(), caret: 0 });
-            }
+            self.ask_at(x, y);
             return;
         }
         let Some(f) = self.focusables.iter().rev().find(|f| inside((f.x, f.y, f.w, f.h))).cloned() else { return };
@@ -1308,8 +1354,31 @@ impl App {
             let shown: String = text.chars().take((w - 2 * mx) as usize).collect();
             screen.put(mx, h - 2, &shown, c, Bg::Keep, Attrs::NONE);
         }
+        // what a ⌥-click would ask about: its cells tinted
+        if let Some(hv) = &self.hover {
+            for yy in hv.y.max(0)..(hv.y + hv.h).min(view_h) {
+                for xx in hv.x.max(0)..(hv.x + hv.w).min(w) {
+                    let under = screen.bg_at(xx, yy);
+                    let tint = screen.bgc(Tok::AccentTint, under);
+                    if let Some(i) = (yy * w + xx).try_into().ok().filter(|i: &usize| *i < screen.cells.len()) {
+                        let cell = &mut screen.cells[i];
+                        match tint {
+                            Some(t) => cell.bg = Some(t),
+                            None => cell.attrs = cell.attrs.with(Attrs::REVERSE),
+                        }
+                    }
+                }
+            }
+        }
         // the key bar
-        if self.ask_mode {
+        if let Some(hv) = self.hover.clone() {
+            let panel = screen.bgc(Tok::Panel, None);
+            screen.put(0, h - 1, &" ".repeat(w as usize), None, Bg::Set(panel), Attrs::NONE);
+            let bx = 1 + widgets::badge(&mut screen, 1, h - 1, "⌥ click", Tone::Accent, "?", None) + 1;
+            let c = screen.fgc(Tok::FgSubtle, panel);
+            let text: String = format!("asks about {}", hv.label).chars().take((w - bx - 1).max(0) as usize).collect();
+            screen.put(bx, h - 1, &text, c, Bg::Keep, Attrs::NONE);
+        } else if self.ask_mode {
             let panel = screen.bgc(Tok::Panel, None);
             screen.put(0, h - 1, &" ".repeat(w as usize), None, Bg::Set(panel), Attrs::NONE);
             let bx = 1 + widgets::badge(&mut screen, 1, h - 1, "Ask mode", Tone::Accent, "?", None) + 1;

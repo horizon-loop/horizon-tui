@@ -33,6 +33,8 @@ Options:
   --asks                          point and ask: ? on an element, A for ask mode; writes ask lines
   --bell                          a notify line also rings the terminal bell (off by default)
   --probe                         print what the terminal supports as JSON and exit
+  --probe-mouse                   measure which pointer modifiers and pointer shapes reach the app here:
+                                  follow the steps on screen, then a JSON summary goes to stdout
   -h, --help                      this help
   -V, --version                   the version
 ";
@@ -40,13 +42,21 @@ Options:
 struct Flags {
     opts: Options,
     probe: bool,
+    probe_mouse: bool,
     data_changes: bool,
     asks: bool,
     bell: bool,
 }
 
 fn flags() -> Result<Flags, String> {
-    let mut f = Flags { opts: Options::default(), probe: false, data_changes: false, asks: false, bell: false };
+    let mut f = Flags {
+        opts: Options::default(),
+        probe: false,
+        probe_mouse: false,
+        data_changes: false,
+        asks: false,
+        bell: false,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let (name, inline) = match a.split_once('=') {
@@ -89,6 +99,7 @@ fn flags() -> Result<Flags, String> {
             }
             "--ascii" => f.opts.ascii = true,
             "--probe" => f.probe = true,
+            "--probe-mouse" => f.probe_mouse = true,
             "--data-changes" => f.data_changes = true,
             "--asks" => f.asks = true,
             "--bell" => f.bell = true,
@@ -120,6 +131,16 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if f.probe_mouse {
+        match horizon_a2ui_tui::probe::mouse() {
+            Ok(json) => println!("{json}"),
+            Err(e) => {
+                eprintln!("horizon-a2ui-tui: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let env = Env::from_process();
     // OSC 11 goes out before anything reads the terminal's input
     let osc11 = if f.opts.theme.is_some() && f.opts.color.is_some() { None } else { Caps::query_background() };
@@ -206,15 +227,15 @@ fn run(f: &Flags, caps: &Caps) -> std::io::Result<()> {
             }
             let _ = stdout.flush();
         }
+        if !app.tty.is_empty() {
+            let seqs = std::mem::take(&mut app.tty);
+            tty.write_raw(&seqs)?;
+        }
         if app.quit || eof {
             break;
         }
         let screen = app.frame();
         tty.draw(&screen, caps.depth, caps.ascii)?;
-        if !app.tty.is_empty() {
-            let seqs = std::mem::take(&mut app.tty);
-            tty.write_raw(&seqs)?;
-        }
     }
     Ok(())
 }
