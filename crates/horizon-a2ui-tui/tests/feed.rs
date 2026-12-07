@@ -157,3 +157,64 @@ fn marks_in_a_message_are_focusable() {
     let text = a.frame().plain();
     assert!(text.contains("• the coupon merge\n") || text.contains("• the coupon merge "), "{text}");
 }
+
+fn lines(a: &mut App) -> Vec<Value> {
+    a.out.drain(..).map(|l| serde_json::from_str(&l).unwrap()).collect()
+}
+
+fn surface_lines(name: &str) -> Vec<Value> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed");
+    std::fs::read_to_string(dir.join(format!("{name}.jsonl")))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// An answered go-ahead drops its keys. A2UI's updateComponents only adds or replaces components, so sending the new
+/// list onto the shown surface leaves the keys unreachable, and strict validation rejects it: the card stays as it was.
+#[test]
+fn an_update_that_orphans_components_is_rejected() {
+    let mut a = app(40);
+    fixture(&mut a, "goahead");
+    a.frame();
+    let update = surface_lines("goahead-answered").into_iter().find(|m| m.get("updateComponents").is_some()).unwrap();
+    ctl(&mut a, update);
+    let out = lines(&mut a);
+    assert_eq!(out[0]["error"]["code"], "INTEGRITY_ERROR");
+    assert_eq!(out[0]["error"]["message"], "Component 'keys' is not reachable from 'root'");
+    assert!(a.frame().plain().contains("Not now"), "the card is unchanged");
+}
+
+/// The way that works, as bluedoc's web feed does it: deleteSurface, then the card's full messages. The card keeps its
+/// place between the others and the focus stays in it.
+#[test]
+fn a_rebuilt_card_keeps_its_place_and_the_focus() {
+    let mut a = app(80);
+    for n in ["header", "options", "goahead", "compose"] {
+        fixture(&mut a, n);
+    }
+    ctl(&mut a, json!({"version": "1.0", "focus": {"surfaceId": "c-goahead", "componentId": "go"}}));
+    a.frame();
+    key(&mut a, KeyCode::Enter);
+    assert_eq!(lines(&mut a)[0]["action"]["name"], "feed.go");
+    ctl(&mut a, json!({"version": "1.0", "deleteSurface": {"surfaceId": "c-goahead"}}));
+    for m in surface_lines("goahead-answered") {
+        ctl(&mut a, m);
+    }
+    assert!(lines(&mut a).is_empty(), "no errors");
+    let text = a.frame().plain();
+    let (opts, card, compose) = (
+        row_of(&text, "Which retry").unwrap(),
+        row_of(&text, "Push to coupon").unwrap(),
+        row_of(&text, "Message Claude Code").unwrap(),
+    );
+    assert!(opts < card && card < compose, "the card is back between the others:\n{text}");
+    assert!(text.contains("Sent at once") && !text.contains("Not now"), "{text}");
+    // the focus stayed in the rebuilt card (its Copy key is all it has left), not back at the top
+    key(&mut a, KeyCode::Enter);
+    assert_eq!(
+        a.tty.last().map(String::as_str),
+        Some("\x1b]52;c;Z2l0IHB1c2ggb3JpZ2luIGNvdXBvbi1zaWdub3V0CmdoIHByIGNyZWF0ZSAtLXJldmlld2VyIHNhbQ==\x07")
+    );
+}

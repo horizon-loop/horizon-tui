@@ -59,6 +59,9 @@ pub struct App {
     unfolded: HashSet<String>,
     read_only: HashSet<String>,
     fresh: HashSet<String>,
+    /// The surface deleted last and where it stood: re-created next, it takes that place back (a host rebuilds a
+    /// card whose components changed with deleteSurface and its full messages, as bluedoc's web feed does).
+    tomb: Option<(String, usize, bool)>,
     locals: HashMap<(String, String, String), Value>,
     states: HashMap<FocusId, ViewState>,
     focus: Option<FocusId>,
@@ -99,6 +102,7 @@ impl App {
             unfolded: HashSet::new(),
             read_only: HashSet::new(),
             fresh: HashSet::new(),
+            tomb: None,
             locals: HashMap::new(),
             states: HashMap::new(),
             focus: None,
@@ -160,23 +164,48 @@ impl App {
             if let Some(id) = created
                 && !self.order.contains(&id)
             {
-                if !self.order.is_empty() {
-                    self.fresh.insert(id.clone());
+                match self.tomb.take() {
+                    // rebuilt in place: same position, pin, focus and view state
+                    Some((t, at, pinned)) if t == id => {
+                        self.order.insert(at.min(self.order.len()), id.clone());
+                        if pinned {
+                            self.pinned.push(id);
+                        }
+                    }
+                    tomb => {
+                        if let Some((gone, _, _)) = tomb {
+                            self.forget(&gone);
+                        }
+                        if !self.order.is_empty() {
+                            self.fresh.insert(id.clone());
+                        }
+                        self.order.push(id);
+                    }
                 }
-                self.order.push(id);
             }
             if let Some(id) = deleted {
+                if let Some((gone, _, _)) = self.tomb.take() {
+                    self.forget(&gone);
+                }
+                let at = self.order.iter().position(|s| *s == id).unwrap_or(self.order.len());
+                let pinned = self.pinned.contains(&id);
                 self.order.retain(|s| *s != id);
                 self.pinned.retain(|s| *s != id);
-                self.marks.remove(&id);
                 self.locals.retain(|(s, _, _), _| *s != id);
-                self.states.retain(|f, _| f.surface != id);
-                if self.focus.as_ref().is_some_and(|f| f.surface == id) {
-                    self.focus = None;
-                }
+                self.tomb = Some((id, at, pinned));
             }
         }
         self.flush();
+    }
+
+    /// Drops what the pane kept for a surface that is gone for good.
+    fn forget(&mut self, id: &str) {
+        self.marks.remove(id);
+        self.states.retain(|f, _| f.surface != id);
+        self.asks.retain(|(s, _, _), _| s != id);
+        if self.focus.as_ref().is_some_and(|f| f.surface == id) {
+            self.focus = None;
+        }
     }
 
     fn control(&mut self, c: Control) {
@@ -562,11 +591,19 @@ impl App {
                 }
                 p => {
                     let p = p.to_owned();
-                    self.pick(&surface, &f.el, &p);
-                    if code == KeyCode::Enter && parts.iter().any(|x| x == "key") && !f.el.flag("multiple") {
-                        // Enter on an option picks it and moves to Answer
-                        let k = parts.iter().position(|x| x == "key").unwrap_or(c);
-                        self.state_mut(&f.id).cursor = k;
+                    let picked =
+                        f.el.props
+                            .get("value")
+                            .and_then(Value::as_array)
+                            .is_some_and(|v| v.iter().any(|x| x == p.as_str()));
+                    // Space picks (toggles in a multiple question); Enter answers with the focused option picked, as
+                    // the key bar says
+                    if code == KeyCode::Char(' ') || !picked {
+                        self.pick(&surface, &f.el, &p);
+                    }
+                    if code == KeyCode::Enter && parts.iter().any(|x| x == "key") {
+                        let el = self.current().map_or_else(|| f.el.clone(), |c| c.el);
+                        self.submit(&surface, &el);
                     }
                 }
             },
@@ -1097,8 +1134,14 @@ impl App {
             }
         }
         if !self.focus.as_ref().is_some_and(|f| self.focusables.iter().any(|x| &x.id == f)) {
-            // the first thing to answer: not a copy key or a mark when anything else can take the focus
-            let first = self.focusables.iter().find(|f| !matches!(f.kind, Kind::Copy | Kind::Mark(_)));
+            // the first thing to answer, in the surface that had the focus when it is still there (a rebuilt card);
+            // not a copy key or a mark when anything else can take the focus
+            let surface = self.focus.as_ref().map(|f| f.surface.clone());
+            let answerable = |f: &&Focusable| !matches!(f.kind, Kind::Copy | Kind::Mark(_));
+            let mine = |f: &&Focusable| Some(&f.id.surface) == surface.as_ref();
+            let first = (self.focusables.iter().filter(mine).find(answerable))
+                .or_else(|| self.focusables.iter().find(mine))
+                .or_else(|| self.focusables.iter().find(answerable));
             self.focus = first.or(self.focusables.first()).map(|f| f.id.clone());
         }
         self.frame_once()

@@ -87,6 +87,15 @@ def main():
     for kind, card in CARDS.items():
         msgs = feed.expand(card)
         (OUT / f"{kind}.jsonl").write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs))
+    # the same cards once answered, as bluedoc's store expands them after the answer is saved
+    answered = {
+        "goahead": dict(CARDS["goahead"], answer={"pick": "go", "done": True, "doneText": "Sent at once"}),
+        "questions": dict(CARDS["questions"], answer={"keep": {"value": ["higher"], "status": "answered"},
+                                                      "expired": {"value": ["notice"], "status": "answered"}}),
+    }
+    for kind, card in answered.items():
+        msgs = feed.expand(card)
+        (OUT / f"{kind}-answered.jsonl").write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs))
     (OUT / "header.jsonl").write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in header()))
     if args.panes:
         sys.path.insert(0, str(args.panes / "rex" / "bluedoc_feed"))
@@ -98,7 +107,8 @@ def main():
     (OUT / "README.md").write_text(
         "# bluedoc feed fixtures\n\n"
         "A2UI JSONL for the six bluedoc card kinds, the feed header and the composer, written by\n"
-        "`tools/feed-fixtures.py` from bluedoc's own `feed.py` `expand()`.\n\n"
+        "`tools/feed-fixtures.py` from bluedoc's own `feed.py` `expand()`. `*-answered.jsonl` are the go-ahead and\n"
+        "questions cards after their answer is saved (their components change, so a host rebuilds them).\n\n"
         f"bluedoc revision: `{rev}`.\n\n"
         "The header is the one-row form (a Row of three Texts) bluedoc agreed to; the composer is the Rex pane's.\n"
         "Regenerate after bluedoc changes a preset, then run `cargo test -p horizon-a2ui-tui --test presets`.\n")

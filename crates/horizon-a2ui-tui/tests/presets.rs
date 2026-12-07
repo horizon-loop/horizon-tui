@@ -197,3 +197,26 @@ fn composer_sends_the_draft() {
     assert_eq!(act["name"], "feed.send");
     assert_eq!(act["context"]["text"], "ship it");
 }
+
+#[test]
+fn enter_on_an_option_answers_the_question() {
+    let mut a = app(100, 50);
+    feed(&mut a, &["header", "questions"]);
+    a.frame();
+    // the focus starts on question 1's recommended option, already picked; the key bar says "Enter answer"
+    press(&mut a, KeyCode::Enter);
+    let out = lines(&mut a);
+    assert_eq!(out[0]["dataModelChanged"]["path"], "/a/keep/status");
+    assert_eq!(out[0]["dataModelChanged"]["value"], "answered");
+    let act = &out[1]["action"];
+    assert_eq!(act["name"], "feed.answer");
+    assert_eq!(act["context"]["question"], "keep");
+    assert_eq!(act["context"]["value"], serde_json::json!(["higher"]));
+    // the answered question takes no more input, so the focus moved on to question 2; on an option not picked yet,
+    // Enter picks it and answers with it
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    let out = lines(&mut a);
+    assert_eq!(out[0]["dataModelChanged"]["value"], serde_json::json!(["silent"]));
+    assert_eq!(out.last().unwrap()["action"]["context"]["value"], serde_json::json!(["silent"]));
+}

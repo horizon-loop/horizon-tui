@@ -35,7 +35,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 
 ## The host contract
 
-**stdin** carries A2UI 1.0 server messages, one JSON object per line: `createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`, `callRendererFunction`. Validation is strict: a message that breaks the catalog changes nothing and is reported as an `error` line. Surfaces stack top to bottom in the order they were created. The catalogs are A2UI's Basic Catalog and HorizonUI's (`https://horizonui.dev/a2ui/v1/catalog.json`).
+**stdin** carries A2UI 1.0 server messages, one JSON object per line: `createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`, `callRendererFunction`. Validation is strict: a message that breaks the catalog changes nothing and is reported as an `error` line. Surfaces stack top to bottom in the order they were created. `updateComponents` only adds or replaces components, so a list that drops some leaves them unreachable, and strict validation rejects it. To change a surface's structure, send `deleteSurface` and then its full messages, as bluedoc's web feed does. A surface re-created right after its deletion keeps its place, its pin and the focus. The catalogs are A2UI's Basic Catalog and HorizonUI's (`https://horizonui.dev/a2ui/v1/catalog.json`).
 
 **Control lines** come on stdin beside A2UI, each `{"version":"1.0","<name>":{…}}`. They never reach the A2UI engine.
 
