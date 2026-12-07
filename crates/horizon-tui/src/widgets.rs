@@ -1020,6 +1020,8 @@ impl Default for QuestionView {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum QRow {
+    /// The hairline row between two options (or where a tinted run ends in half rows).
+    Sep,
     Opt,
     Desc,
     Panel,
@@ -1043,6 +1045,9 @@ impl QuestionView {
         let mut rows = Vec::new();
         for (i, o) in self.options.iter().enumerate() {
             let tinted = picked(&o.id);
+            if i > 0 {
+                rows.push((QRow::Sep, None, 1, false));
+            }
             rows.push((QRow::Opt, Some(i), 1, tinted));
             if self.open.as_deref() == Some(o.id.as_str()) {
                 if !o.description.is_empty() {
@@ -1063,6 +1068,9 @@ impl QuestionView {
             }
         }
         if self.allow_other {
+            if !rows.is_empty() {
+                rows.push((QRow::Sep, None, 1, false));
+            }
             rows.push((QRow::Other, None, 3, picked("other")));
         }
         rows
@@ -1075,7 +1083,7 @@ impl QuestionView {
         head + 1
             + body
             + 2
-            + if self.allow_more { 2 } else { 1 }
+            + if self.allow_more { 3 } else { 1 }
             + if self.more_open() { self.more_rows(w) + 3 } else { 0 }
             + 1
     }
@@ -1092,9 +1100,10 @@ impl QuestionView {
     }
 }
 
-/// HorizonUI's Question: the option rows in an outline (picked rows tinted, ◉/○, ✶ Recommended in the AI gradient,
-/// the open row's description, gains and costs and effort), Other with its field, Tell me more as a pill, then the
-/// status line and the answer key. Returns its height.
+/// HorizonUI's Question (fidelity design rev 5): head; the option rows as a group with a hairline row between
+/// options and no box (picked rows in the accent tint, the tint ending in half rows above and below; ◉/○,
+/// ✶ Recommended in the AI gradient, the open row's description, gains and costs in a sunken panel, effort); Other
+/// with its field; Tell me more as a rounded row; the status line and the answer key. Returns its height.
 pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32 {
     let picked = |id: &str| q.value.iter().any(|v| v == id);
     let focus = q.focus.as_deref();
@@ -1107,13 +1116,41 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     let total = q.height(w);
     let head = card_head(s, x, y, w, &q.title, &q.description, &q.kind, &q.when, q.status, None);
     let cy = y + head + 1;
-    outline(s, x, cy, w, body_h, Some("options"));
-    let surf = s.bg_at(x + 1, cy + 1);
-    let tint = if s.is16() { None } else { s.mix(s.tok(Tok::Accent, surf), surf, 0.07) };
+    let under = s.bg_at(x, cy);
+    let tint = if s.is16() { None } else { s.tok(Tok::AccentTint, under) };
+    s.region("options", x, cy, w, body_h + 2);
+    let tints: Vec<bool> = rows.iter().map(|r| r.3).collect();
+    // where a tinted run meets a hairline row, the group's top or its bottom, the tint ends in half rows
+    let edge = |s: &mut Screen, yy: i32, above: bool, below: bool, top: bool, bottom: bool| -> bool {
+        let Some(t) = tint else { return false };
+        let n = (w - 2).max(0) as usize;
+        if above && below {
+            s.fill(x, yy, w, 1, Some(t));
+        } else if below {
+            let row = if top { format!("▗{}▖", "▄".repeat(n)) } else { "▄".repeat(w.max(0) as usize) };
+            s.put(x, yy, &row, Some(t), Bg::Set(under), Attrs::NONE);
+        } else if above {
+            let row = if bottom { format!("▝{}▘", "▀".repeat(n)) } else { "▀".repeat(w.max(0) as usize) };
+            s.put(x, yy, &row, Some(t), Bg::Set(under), Attrs::NONE);
+        } else {
+            return false;
+        }
+        true
+    };
+    edge(s, cy, false, tints.first().copied().unwrap_or(false), true, false);
     let mut ry = cy + 1;
-    for (kind, oi, h, tinted) in rows {
+    for (k, &(kind, oi, h, tinted)) in rows.iter().enumerate() {
+        if kind == QRow::Sep {
+            let above = k > 0 && tints[k - 1];
+            let below = tints.get(k + 1).copied().unwrap_or(false);
+            if !edge(s, ry, above, below, false, false) {
+                hline(s, x + 1, ry, w - 2, Tok::LineSoft, "─");
+            }
+            ry += 1;
+            continue;
+        }
         if tinted && tint.is_some() {
-            s.fill(x + 1, ry, inner, h, tint);
+            s.fill(x, ry, w, h, tint);
         }
         let o = oi.map(|i| &q.options[i]);
         match (kind, o) {
@@ -1122,10 +1159,13 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 let is_open = open == Some(o.id.as_str());
                 if focus == Some(o.id.as_str()) {
                     if !s.is16() && !on {
-                        let c = s.tok(Tok::Hover2, surf);
-                        s.fill(x + 1, ry, inner, 1, c);
+                        let c = s.tok(Tok::Hover2, under);
+                        s.fill(x, ry, w, 1, c);
                     }
-                    side_focus(s, x, ry, w);
+                    let ring = s.fgc(Tok::FocusRing, None);
+                    let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
+                    s.put(x, ry, l, ring, Bg::Keep, Attrs::NONE);
+                    s.put(x + w - 1, ry, r, ring, Bg::Keep, Attrs::NONE);
                 }
                 let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
                 s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
@@ -1169,7 +1209,17 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             }
             (QRow::Panel, Some(o)) => {
                 let px = x + 4;
-                card(s, px, ry, pw, h - 2, None, Some(Tok::LineSoft), None, Some("gains-costs"));
+                if s.is16() {
+                    outline(s, px, ry, pw, h - 2, Some("gains-costs"));
+                } else {
+                    let pu = s.bg_at(px, ry);
+                    let pf = s.tok(if dark(s) { Tok::Inset } else { Tok::Surface }, pu);
+                    let n = (pw - 2).max(0) as usize;
+                    s.put(px, ry, &format!("▗{}▖", "▄".repeat(n)), pf, Bg::Set(pu), Attrs::NONE);
+                    s.fill(px, ry + 1, pw, h - 2, pf);
+                    s.put(px, ry + h - 1, &format!("▝{}▘", "▀".repeat(n)), pf, Bg::Set(pu), Attrs::NONE);
+                    s.region("gains-costs", px, ry, pw, h);
+                }
                 let cols = [(&o.pros, "Gains", "✓", Tok::Success), (&o.cons, "Costs", "—", Tok::FgSubtle)];
                 for (c, (list, label, mark, mtok)) in cols.into_iter().enumerate() {
                     let cx = px + 3 + c as i32 * (col + 2);
@@ -1215,28 +1265,33 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         }
         ry += h;
     }
-    ry = cy + body_h + 2;
+    edge(s, ry, tints.last().copied().unwrap_or(false), false, false, true);
+    ry = cy + body_h + 3;
     if q.allow_more {
         let more_on = picked("more");
-        let fill = if s.is16() { ansi(8) } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, None) };
-        let f = |s: &Screen, t: Tok| {
-            if s.is16() { ansi(if t == Tok::Fg { 15 } else { 7 }) } else { s.tok(t, fill) }
-        };
-        // the explanation shortens, then drops, so the pill ends inside the question (2 caps, 2 pads, 16 columns)
-        let room = w - 22;
-        let mut note = "  None of these yet: the agent answers before you pick.".to_owned();
+        let line = s.fgc(if focus == Some("more") { Tok::FocusRing } else { Tok::Line }, None);
+        // a rounded row: arcs at its ends, ▁ above and ▔ below
+        let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
+        let n = (w - 4).max(0) as usize;
+        s.put(x + 1, ry, l, line, Bg::Keep, Attrs::NONE);
+        s.put(x + w - 2, ry, r, line, Bg::Keep, Attrs::NONE);
+        s.put(x + 2, ry - 1, &"▁".repeat(n), line, Bg::Keep, Attrs::NONE);
+        s.put(x + 2, ry + 1, &"▔".repeat(n), line, Bg::Keep, Attrs::NONE);
+        let c = s.fgc(if more_on { Tok::Ink } else { Tok::FgSubtle }, None);
+        s.put(x + 3, ry, if more_on { "◉" } else { "○" }, c, Bg::Keep, if more_on { Attrs::BOLD } else { Attrs::NONE });
+        let c = s.fgc(Tok::FgMuted, None);
+        s.put(x + 5, ry, "⋯", c, Bg::Keep, Attrs::NONE);
+        let c = s.fgc(Tok::Fg, None);
+        s.put(x + 7, ry, "Tell me more", c, Bg::Keep, Attrs::BOLD);
+        // the explanation shortens, then drops, so the row ends inside the question
+        let room = w - 4 - 21;
+        let mut note = "None of these yet: the agent answers before you pick.".to_owned();
         if width(&note) > room {
             note = if room >= 12 { py_prefix(&note, room - 1) + "…" } else { String::new() };
         }
-        let mut spans = vec![
-            span(if more_on { "◉ " } else { "○ " }, f(s, Tok::FgSubtle), Attrs::NONE),
-            span("⋯ ", f(s, Tok::FgMuted), Attrs::NONE),
-            span("Tell me more", f(s, Tok::Fg), Attrs::BOLD),
-        ];
-        if !note.is_empty() {
-            spans.push(span(note, f(s, Tok::FgMuted), Attrs::NONE));
-        }
-        pill(s, x + 1, ry, &spans, fill, focus == Some("more"), false, Some("tell-me-more"), true);
+        let c = s.fgc(Tok::FgMuted, None);
+        s.put(x + 21, ry, &note, c, Bg::Keep, Attrs::NONE);
+        s.region("tell-me-more", x + 1, ry, w - 2, 1);
         ry += 2;
         if q.more_open() {
             // the field under the Tell me more row, past its focus ring's row, like Other's
