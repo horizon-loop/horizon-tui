@@ -318,7 +318,7 @@ fn natural(el: &El) -> Option<i32> {
         }
         "SegmentedControl" => {
             let opts = seg_options(el);
-            Some(segmented_width(&opts.iter().map(|(_, l, i)| (l.as_str(), *i)).collect::<Vec<_>>()))
+            Some(segmented_width(&opts.iter().map(|(_, l, i)| (l.as_str(), icon(i))).collect::<Vec<_>>()))
         }
         "Icon" => Some(1),
         "Text" if el.num("weight").is_none() => Some(width(el.str("text"))),
@@ -342,7 +342,8 @@ fn natural_in(cx: &Cx, el: &El) -> Option<i32> {
     natural(el).map(|n| n + markers_width(cx, el))
 }
 
-fn seg_options(el: &El) -> Vec<(String, String, &'static str)> {
+/// A segmented control's options: value, label and icon name.
+fn seg_options(el: &El) -> Vec<(String, String, String)> {
     el.props
         .get("options")
         .and_then(Value::as_array)
@@ -350,7 +351,7 @@ fn seg_options(el: &El) -> Vec<(String, String, &'static str)> {
             a.iter()
                 .map(|o| {
                     let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
-                    (s("value"), s("label"), icon(&s("icon")))
+                    (s("value"), s("label"), s("icon"))
                 })
                 .collect()
         })
@@ -515,14 +516,14 @@ fn row(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
     if kids.is_empty() {
         return 0;
     }
-    let gap = if el.num("gap").unwrap_or(0.0) >= 2.0 { 2 } else { 1 };
+    let gaps = gaps(kids);
     let nat: Vec<Option<i32>> = kids.iter().map(|k| natural_in(cx, k)).collect();
-    let fixed: i32 = nat.iter().flatten().sum::<i32>() + gap * (kids.len() as i32 - 1);
+    let fixed: i32 = nat.iter().flatten().sum::<i32>() + gaps.iter().sum::<i32>();
     let flex = nat.iter().filter(|n| n.is_none()).count() as i32;
     let free = w - fixed;
     // Pills only (chips, keys) that don't fit wrap onto more lines, as a row does on the web.
     if flex == 0 && free < 0 {
-        return flow(cx, s, kids, &nat, gap, x, y, w);
+        return flow(cx, s, kids, &nat, &gaps, x, y, w);
     }
     // A text beside fixed children stacks above them when its share would wrap it narrower than it needs: under
     // 28 columns and under its own length (a step's text beside its segments in a narrow pane).
@@ -543,28 +544,35 @@ fn row(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {
     };
     let mut cx_ = start;
     let mut h = 1;
-    for (kid, n) in kids.iter().zip(&nat) {
+    for (i, (kid, n)) in kids.iter().zip(&nat).enumerate() {
         let kw = n.unwrap_or(free / flex.max(1));
         let kh = draw(cx, s, kid, cx_, y, kw);
         h = h.max(kh);
-        cx_ += kw + gap + between;
+        cx_ += kw + gaps.get(i).copied().unwrap_or(0) + between;
     }
     h
 }
 
+/// The columns between neighbours in a row, as the boards space them (f1, f3, f5): one, and two between two
+/// filled keys (room for a focus ring's arc beside a cap).
+fn gaps(kids: &[El]) -> Vec<i32> {
+    let filled_key = |k: &El| k.name == "Button" && k.str("variant") != "ghost";
+    kids.windows(2).map(|p| if filled_key(&p[0]) && filled_key(&p[1]) { 2 } else { 1 }).collect()
+}
+
 /// Fixed-width children left to right, on as many lines as they need; a free row between lines when they hold
 /// focusable pills (their rings).
-fn flow(cx: &mut Cx, s: &mut Screen, kids: &[El], nat: &[Option<i32>], gap: i32, x: i32, y: i32, w: i32) -> i32 {
+fn flow(cx: &mut Cx, s: &mut Screen, kids: &[El], nat: &[Option<i32>], gaps: &[i32], x: i32, y: i32, w: i32) -> i32 {
     let line_gap = i32::from(kids.iter().any(has_pills));
     let (mut cx_, mut cy) = (x, y);
-    for (kid, n) in kids.iter().zip(nat) {
+    for (i, (kid, n)) in kids.iter().zip(nat).enumerate() {
         let kw = n.unwrap_or(w);
         if cx_ > x && cx_ + kw > x + w {
             cx_ = x;
             cy += 1 + line_gap;
         }
         draw(cx, s, kid, cx_, cy, kw);
-        cx_ += kw + gap;
+        cx_ += kw + gaps.get(i).copied().unwrap_or(0);
     }
     cy - y + 1
 }
@@ -580,14 +588,14 @@ fn card_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
     let body = |cx: &mut Cx, t: &mut Screen, ix: i32, mut y: i32, iw: i32| {
         if !title.is_empty() || !desc.is_empty() {
             let badge_el = actions.first().cloned();
-            let right = |t: &mut Screen, bx: i32, by: i32| {
+            let bw = badge_el.as_ref().map_or(0, |b| natural(b).unwrap_or(10));
+            let right = |t: &mut Screen, edge: i32, by: i32| {
                 if let Some(b) = &badge_el {
-                    let bw = natural(b).unwrap_or(10);
-                    draw(&mut cx.scratch(), t, b, bx + 11 - bw, by, bw);
+                    draw(&mut cx.scratch(), t, b, edge - bw, by, bw);
                 }
             };
-            let rb: Option<RightBadge> = if actions.is_empty() { None } else { Some(&right) };
-            y += card_head(t, ix, y, iw, &title, &desc, "", "", CardStatus::New, rb);
+            let rb: Option<(RightBadge, i32)> = badge_el.as_ref().map(|_| (&right as RightBadge, bw));
+            y += card_head(t, ix, y, iw, &title, &desc, rb);
             y += 1;
         }
         for c in &child {
@@ -595,7 +603,8 @@ fn card_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
         }
         if !footer.is_empty() {
             y += 1;
-            hline(t, ix, y, iw, Tok::LineSoft, "─");
+            // the footer's hairline runs the card's width, inside its edges
+            hline(t, ix - 2, y, iw + 4, Tok::LineSoft, "─");
             y += 2;
             for f in &footer {
                 y += draw(cx, t, f, ix, y, iw);
@@ -606,7 +615,9 @@ fn card_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
     // measure on scratch, then draw
     let mut scratch = s.scratch(s.w, 400);
     let mut m = cx.scratch();
-    let h = body(&mut m, &mut scratch, x + 3, 2, w - 6) - 2;
+    // the last row holding keys: a row for their focus ring before the padding
+    let ring = i32::from(footer.last().or(child.last()).is_some_and(has_pills));
+    let h = body(&mut m, &mut scratch, x + 3, 2, w - 6) - 2 + ring;
     card_frame(s, x, y, w, h + 2, None);
     body(cx, s, x + 3, y + 2, w - 6);
     cx.in_card = was;
@@ -656,7 +667,8 @@ fn seg_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32) -> i32 {
     let value = el.str("value");
     let selected = opts.iter().position(|(v, _, _)| v == value);
     let focused = cx.focused(el).then(|| cx.state(el).cursor.min(opts.len().saturating_sub(1)));
-    let pairs: Vec<(&str, &str)> = opts.iter().map(|(_, l, i)| (l.as_str(), *i)).collect();
+    // each icon in the pane's set: under Nerd Font a name may have its own glyph (Error: alert-circle)
+    let pairs: Vec<(&str, &str)> = opts.iter().map(|(_, l, i)| (l.as_str(), icon_in(s.nerd, i))).collect();
     let w = segmented(s, x, y, &pairs, selected, focused, None, el.flag("disabled"));
     if !el.flag("disabled") {
         cx.focusable(el, Kind::Segmented(opts.iter().map(|(v, _, _)| v.clone()).collect()), x, y, w, 1);
@@ -764,15 +776,6 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
     let q = QuestionView {
         title: el.str("title").to_owned(),
         description: el.str("description").to_owned(),
-        kind: String::new(),
-        when: String::new(),
-        status: if answered {
-            CardStatus::Answered
-        } else if sending {
-            CardStatus::Sending
-        } else {
-            CardStatus::New
-        },
         options,
         value,
         focus: focus_part,
@@ -812,7 +815,8 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
     for (author, text, _) in &thread {
         th += wrap_plain(text, qw - width(author) - 4).len() as i32;
     }
-    let body_h = qh + if thread.is_empty() { 0 } else { th + 1 };
+    // the send key on the last row: a row for its focus ring before the card's padding
+    let body_h = qh + if thread.is_empty() { i32::from(q.show_key) } else { th + 1 };
     if framed_ {
         card_frame(s, x, y, w, body_h + 2, None);
     }
@@ -921,7 +925,7 @@ fn code_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
     let lines: Vec<Vec<(String, CodeTok)>> = el.str("code").lines().map(|l| shell_tokens(l, lang)).collect();
     let focused = cx.focused(el);
     let h = code_block(s, x, y, w, label, lang, &lines, if focused { KeyState::Focused } else { KeyState::Default });
-    cx.focusable(el, Kind::Copy, x + w - 12, y + 1, 10, 1);
+    cx.focusable(el, Kind::Copy, x + w - 8, y + 1, 6, 1);
     h
 }
 

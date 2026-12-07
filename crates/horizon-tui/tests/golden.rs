@@ -40,8 +40,6 @@ fn retry(focus: &str) -> QuestionView {
     QuestionView {
         title: "Which retry policy should the charge client use?".into(),
         description: "Recommend backoff: the gateway rate-limits bursts of retries.".into(),
-        kind: "options".into(),
-        when: "9 min".into(),
         value: vec!["backoff".into()],
         open: Some("backoff".into()),
         focus: Some(focus.into()),
@@ -71,8 +69,8 @@ fn key_(s: &mut Screen, x: i32, y: i32, label: &str, v: KeyVariant, st: KeyState
     key(s, x, y, label, v, st, icon, Some(name))
 }
 
-fn new_badge(s: &mut Screen, x: i32, y: i32) {
-    badge(s, x, y, "New", Tone::Accent, "", Some("new"));
+fn new_badge(s: &mut Screen, edge: i32, y: i32) {
+    badge(s, edge - 5, y, "New", Tone::Accent, "", Some("new"));
 }
 
 fn steps(scheme: Scheme, depth: Depth) -> Screen {
@@ -97,10 +95,7 @@ fn steps(scheme: Scheme, depth: Depth) -> Screen {
             iw,
             "Set up the Payco sandbox",
             "omp tests the retry against it once both are done.",
-            "steps",
-            "9 min",
-            CardStatus::New,
-            Some(&new_badge),
+            Some((&new_badge, 5)),
         );
         y += 1;
         let seg_w = segmented_width(&STEP);
@@ -129,7 +124,7 @@ fn steps(scheme: Scheme, depth: Depth) -> Screen {
         y += field(t, ix + 3, y, iw - 3, &f, Some("step-2-value"));
         y
     };
-    framed(&mut s, mx, y + 1, cw, "card", &body);
+    framed(&mut s, mx, y + 1, cw, "card", false, &body);
     composer(&mut s, mx, 24, cw, "omp", "1 answer to send", false);
     keybar(
         &mut s,
@@ -146,8 +141,6 @@ fn questions(scheme: Scheme, depth: Depth) -> Screen {
     let rec = |id: &str, label: &str| QOption { recommended: true, ..opt(id, label, "") };
     let q1 = QuestionView {
         title: "1. Keep which coupon when a guest cart merges in?".into(),
-        kind: "questions".into(),
-        when: "2 min".into(),
         description: "Recommend the higher discount: nobody loses a code they typed.".into(),
         value: vec!["higher".into()],
         options: vec![
@@ -161,8 +154,6 @@ fn questions(scheme: Scheme, depth: Depth) -> Screen {
     };
     let q2 = QuestionView {
         title: "2. An expired coupon: show a notice or drop it silently?".into(),
-        kind: "questions".into(),
-        when: "2 min".into(),
         description: "Recommend a notice: Mia asked for one in #1188.".into(),
         value: vec!["notice".into()],
         options: vec![rec("notice", "Show a notice"), opt("silent", "Drop it silently", "")],
@@ -170,8 +161,8 @@ fn questions(scheme: Scheme, depth: Depth) -> Screen {
         ..Default::default()
     };
     let mut y = 3;
-    y += framed(&mut s, mx, y, cw, "question-1", &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q1)) + 1;
-    framed(&mut s, mx, y, cw, "question-2", &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q2));
+    y += framed(&mut s, mx, y, cw, "question-1", true, &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q1)) + 1;
+    framed(&mut s, mx, y, cw, "question-2", true, &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q2));
     scrollbar(&mut s, 99, 2, 27, 0, 19);
     keybar(&mut s, 29, &[("↑↓", "option"), ("Space", "pick"), ("Tab", "next"), ("A", "accept all")], &[("q", "close")]);
     s
@@ -181,7 +172,7 @@ fn options(scheme: Scheme, depth: Depth) -> Screen {
     let (mut s, mx, cw) = pane(100, 30, scheme, depth, "payments-api", "2 open · 0 answered · 0 sent", "omp");
     anchor(&mut s, mx, 2, "Which retry policy should the charge client use?");
     let q = retry("key");
-    framed(&mut s, mx, 3, cw, "card", &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q));
+    framed(&mut s, mx, 3, cw, "card", true, &|t, ix, yy, iw| yy + question(t, ix, yy, iw, &q));
     keybar(&mut s, 29, &[("↑↓", "option"), ("Space", "pick"), ("→", "open"), ("Enter", "answer")], &[("q", "close")]);
     s
 }
@@ -191,7 +182,7 @@ fn goahead(scheme: Scheme, depth: Depth) -> Screen {
     anchor(&mut s, mx, 2, "Say go and I'll push to `coupon-signout` and open the PR.");
     let body = |t: &mut Screen, ix: i32, mut y: i32, iw: i32| {
         let risk = |t: &mut Screen, bx: i32, by: i32| {
-            badge(t, bx - 3, by, "Pushes", Tone::Warning, "⚠", Some("risk"));
+            badge(t, bx - 10, by, "Pushes", Tone::Warning, "⚠", Some("risk"));
         };
         y += card_head(
             t,
@@ -200,10 +191,7 @@ fn goahead(scheme: Scheme, depth: Depth) -> Screen {
             iw,
             "Push to coupon-signout and open the PR?",
             "3 commits; the PR asks Sam to review.",
-            "go-ahead",
-            "2 min",
-            CardStatus::New,
-            Some(&risk),
+            Some((&risk, 10)),
         );
         y += 1;
         let line = |v: &[(&str, CodeTok)]| v.iter().map(|(a, b)| (a.to_string(), *b)).collect::<Vec<_>>();
@@ -224,16 +212,16 @@ fn goahead(scheme: Scheme, depth: Depth) -> Screen {
             cx += tag(t, cx, y, f, mark, false, Some(&n), false, "") + 1;
         }
         y += 2;
-        hline(t, ix, y, iw, Tok::LineSoft, "─");
+        hline(t, ix - 2, y, iw + 4, Tok::LineSoft, "─");
         y += 2;
         let mut cx = ix;
         cx += key_(t, cx, y, "Go", KeyVariant::Primary, KeyState::Focused, "▶", "go") + 2;
-        cx += key_(t, cx, y, "Not now", KeyVariant::Secondary, KeyState::Default, "", "not-now") + 2;
+        cx += key_(t, cx, y, "Not now", KeyVariant::Secondary, KeyState::Default, "", "not-now") + 1;
         key_(t, cx, y, "Change", KeyVariant::Ghost, KeyState::Default, "", "change");
         put(t, ix + iw - 32, y, "Go sends at once; it asks first", Tok::FgSubtle, Attrs::NONE);
         y + 1
     };
-    framed(&mut s, mx, 3, cw, "card", &body);
+    framed(&mut s, mx, 3, cw, "card", true, &body);
     composer(&mut s, mx, 24, cw, "Claude Code", "2 answers to send", false);
     keybar(&mut s, 29, &[("←→", "key"), ("Enter", "press"), ("C", "copy the command")], &[("q", "close")]);
     s
@@ -250,10 +238,7 @@ fn claim(scheme: Scheme, depth: Depth) -> Screen {
             iw,
             "Fixed: the coupon survives a sign-out",
             "Sign out and back in on the dev server; the coupon stays in the cart.",
-            "claim",
-            "2 min",
-            CardStatus::New,
-            Some(&new_badge),
+            Some((&new_badge, 5)),
         );
         y += 1;
         segmented(t, ix, y, &CLAIM, Some(1), None, Some("pick"), false);
@@ -281,7 +266,7 @@ fn claim(scheme: Scheme, depth: Depth) -> Screen {
         y += field(t, ix, y, iw, &f, Some("note"));
         y
     };
-    framed(&mut s, mx, 3, cw, "card", &body);
+    framed(&mut s, mx, 3, cw, "card", false, &body);
     composer(&mut s, mx, 24, cw, "Claude Code", "", false);
     keybar(
         &mut s,
@@ -307,18 +292,7 @@ fn quote(scheme: Scheme, depth: Depth) -> Screen {
             "answered",
         ) + 1;
     let body = |t: &mut Screen, ix: i32, mut y: i32, iw: i32| {
-        y += card_head(
-            t,
-            ix,
-            y,
-            iw,
-            "Your quote",
-            "From Claude Code · coupon-signout",
-            "quote",
-            "now",
-            CardStatus::New,
-            None,
-        );
+        y += card_head(t, ix, y, iw, "Your quote", "From Claude Code · coupon-signout", None);
         y += 1;
         put(t, ix, y, "“", Tok::FgSubtle, Attrs::NONE);
         y += md(
@@ -346,7 +320,7 @@ fn quote(scheme: Scheme, depth: Depth) -> Screen {
         y += field(t, ix, y, iw, &f, Some("note"));
         y
     };
-    framed(&mut s, mx, y, cw, "card", &body);
+    framed(&mut s, mx, y, cw, "card", false, &body);
     composer(&mut s, mx, 24, cw, "Claude Code", "1 answer to send", false);
     keybar(
         &mut s,
@@ -492,7 +466,7 @@ fn narrow(scheme: Scheme, depth: Depth) -> Screen {
         y += field(t, ix + 4, y, iw - 4, &f, Some("step-2-note"));
         y
     };
-    framed(&mut s, mx, 2, w, "card", &body);
+    framed(&mut s, mx, 2, w, "card", false, &body);
     composer(&mut s, mx, 24, w, "omp", "1 to send", false);
     scrollbar(&mut s, 59, 2, 26, 0, 22);
     keybar(&mut s, 29, &[("←→", "pick"), ("Tab", "next")], &[("q", "close")]);

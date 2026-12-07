@@ -190,7 +190,7 @@ fn ask_mode_takes_the_help_pointer_and_modifier_clicks_need_the_flag() {
     mouse(&mut off, MouseEventKind::Down(MouseButton::Left), p, KeyModifiers::ALT);
     assert!(!off.frame().plain().contains("Ask about"));
     assert!(off.tty.is_empty());
-    assert!(off.frame().plain().contains("◉ Fixed 1 s"), "it picked the option");
+    assert!(off.frame().plain().contains("◉  Fixed 1 s"), "it picked the option");
 }
 
 #[test]

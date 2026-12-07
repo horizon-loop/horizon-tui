@@ -2,13 +2,13 @@
 
   ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖
 
-     ◌ Set up the Payco sandbox
-       omp tests the retry against it once both are done.
-                                                              ▁▁▁▁▁▁▁▁
-     1. Put PAYCO_SANDBOX_KEY in .env.local              ✓ Done  ◶ Not yet   ⊘ Can't  
-                                                              ▔▔▔▔▔▔▔▔
+     Set up the Payco sandbox
+     omp tests the retry against it once both are done.
+                                                            ▁▁▁▁▁▁▁▁
+     1. Put PAYCO_SANDBOX_KEY in .env.local            ✓ Done   ◶ Not yet    ⊘ Can't  
+                                                            ▔▔▔▔▔▔▔▔
      ─────────────────────────────────────────────────────────────────────────────────────────
-     2. Run                                                   ✓ Done   ◶ Not yet   ⊘ Can't  
+     2. Run                                                 ✓ Done    ◶ Not yet    ⊘ Can't  
      payco listen --forward localhost:4242/webhooks
 
      The forwarding address it prints

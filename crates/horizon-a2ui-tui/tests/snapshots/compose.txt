@@ -2,7 +2,7 @@
 
    Message Claude Code                                                                         
 
-   ➜ Send     ⊕ Open in browser
+   ➜ Send    ⊕ Open in browser
 
 
 

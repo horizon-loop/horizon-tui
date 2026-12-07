@@ -80,7 +80,7 @@ fn a_marker_on_an_option_keeps_the_row_inside_its_outline() {
     for w in [66, 44] {
         for (state, marker) in STATES {
             let lines = pane_with(w, &["options"], &[ask_state("c-options", "root", Some("fixed"), state)]);
-            let row = lines.iter().find(|l| l.contains("○ Fixed")).unwrap_or_else(|| panic!("{}", lines.join("\n")));
+            let row = lines.iter().find(|l| l.contains("○  Fixed")).unwrap_or_else(|| panic!("{}", lines.join("\n")));
             assert!(row.contains(marker) && row.contains('▾'), "at {w}: {row}");
             assert!(row.find(marker).unwrap() < row.find('▾').unwrap(), "the marker sits before ▾ at {w}: {row}");
             all_whole(&lines, &["Fail fast"], marker);
