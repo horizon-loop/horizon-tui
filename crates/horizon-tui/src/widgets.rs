@@ -413,32 +413,32 @@ pub fn segmented(
     if track.is_none() {
         (lc, rc) = (" ", " ");
     }
-    let mut cx = x;
-    // the focus ring goes on last: its arcs sit in the spaces either side of the segment, which the next segment
-    // (or the track's end) would otherwise paint over
+    // The track: a cap, then per segment a gap cell and " label ", a gap cell, a cap. Every segment has the same
+    // padding, one space each side, as HorizonUI's segments do: the picked one's fill spreads into the gap cells
+    // either side and ends in its caps there, so picking doesn't move anything. The focus ring goes on last, its arcs
+    // in those gap cells (over a cap if the picked segment is next door).
+    let texts: Vec<String> =
+        options.iter().map(|(l, i)| if i.is_empty() { (*l).to_owned() } else { format!("{i} {l}") }).collect();
+    let mut starts = Vec::with_capacity(texts.len());
+    let mut cx = x + 1;
+    for t in &texts {
+        starts.push(cx + 1);
+        cx += 1 + width(t) + 2;
+    }
+    let end = cx + 1;
+    s.put(x, y, lc, track, Bg::Set(under), Attrs::NONE);
+    s.put(x + 1, y, &" ".repeat((end - x - 1).max(0) as usize), None, Bg::Set(track), Attrs::NONE);
+    s.put(end, y, rc, track, Bg::Set(under), Attrs::NONE);
     let mut ring: Option<(i32, i32)> = None;
-    s.put(cx, y, lc, track, Bg::Set(under), Attrs::NONE);
-    cx += 1;
-    for (i, (label, icon)) in options.iter().enumerate() {
-        let text = if icon.is_empty() { (*label).to_owned() } else { format!("{icon} {label}") };
+    for (i, t) in texts.iter().enumerate() {
+        let (sx, tw) = (starts[i], width(t));
         let on = selected == Some(i);
-        let foc = focused == Some(i);
-        s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
-        cx += 1;
         if on {
             if s.is16() {
-                let n = pill(s, cx, y, &[span(text, None, Attrs::BOLD)], None, false, true, None, false);
-                if foc {
-                    ring = Some((cx, cx + n - 1));
-                }
-                cx += n;
+                pill(s, sx - 1, y, &[span(t.clone(), None, Attrs::BOLD)], None, false, true, None, true);
             } else {
                 let fg = s.tok(Tok::Fg, raised);
-                let n = pill(s, cx, y, &[span(text, fg, Attrs::BOLD)], raised, false, false, None, false);
-                if foc {
-                    ring = Some((cx, cx + n - 1));
-                }
-                cx += n;
+                pill(s, sx - 1, y, &[span(t.clone(), fg, Attrs::BOLD)], raised, false, false, None, true);
             }
         } else {
             let fg = if s.is16() {
@@ -448,23 +448,16 @@ pub fn segmented(
             } else {
                 s.fgc(Tok::FgMuted, track)
             };
-            let tw = width(&text);
-            s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
-            s.put(cx + 1, y, &text, fg, Bg::Set(track), Attrs::NONE);
-            s.put(cx + 1 + tw, y, " ", None, Bg::Set(track), Attrs::NONE);
-            if foc {
-                ring = Some((cx, cx + tw + 1));
-            }
-            cx += tw + 2;
+            s.put(sx + 1, y, t, fg, Bg::Set(track), Attrs::NONE);
+        }
+        if focused == Some(i) {
+            ring = Some((sx, sx + tw + 1));
         }
     }
-    s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
-    cx += 1;
-    s.put(cx, y, rc, track, Bg::Set(under), Attrs::NONE);
     if let Some((x0, x1)) = ring {
         ring_around(s, x0, x1, y);
     }
-    cx += 1;
+    let cx = end + 1;
     if let Some(n) = name {
         s.region(n, x, y, cx - x, 1);
     }

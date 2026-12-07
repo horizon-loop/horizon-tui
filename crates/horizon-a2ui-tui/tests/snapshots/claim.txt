@@ -5,7 +5,7 @@
   │  ◌ Fixed: the coupon survives a sign-out                                                    │
   │    Sign out and back in on the dev server; the coupon stays in the cart.                    │
   │    ▁▁▁▁▁▁▁▁▁                                                                                │
-  │   ✓ Works ✕ Broken  ✎ Tweak                                                           │
+  │   ✓ Works  ✕ Broken  ✎ Tweak                                                           │
   │    ▔▔▔▔▔▔▔▔▔                                                                                │
   │  ╭┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╮  │
   │  ┆  ↑ Attach a screenshot                                           ⌘V paste a path    ┆  │
