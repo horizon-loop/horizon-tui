@@ -1,23 +1,23 @@
   coupon-signout              2 open · 1 answered · 0 sent              Claude Code is listening
 
-  ╭─────────────────────────────────────────────────────────────────────────────────────────────╮
-  │                                                                                             │
-  │  ◌ Which retry policy should the charge client use?                                         │
-  │    Recommend backoff: the gateway rate-limits bursts of retries.                            │
-  │                                                                                             │
-  │  ╭───────────────────────────────────────────────────────────────────────────────────────╮  │
-  │  │ ◉ Backoff, 3 tries  ✶ Recommended  Waits 0.5 s, 1 s, then 2 s; a failed charge sh… ▾  │  │
-  │  │ ○ Fixed 1 s, 5 tries  Up to 5 s before the error shows; bursts hit the rate limit. ▾  │  │
-  │  │ ○ Fail fast, no retry  The error shows at once; about 2% of charges fail on flaky… ▾  │  │
-  │  │          ╭─────────────────────────────────────────────────────────────────────────╮  │  │
-  │  │ ○ Other  │ Your own answer                                                         │  │  │
-  │  │          ╰─────────────────────────────────────────────────────────────────────────╯  │  │
-  │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
-  │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
-  │                                                                                             │
-  │   1 picked · not sent yet                                                   Send answer   │
-  │                                                                                             │
-  ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+  ▗▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▖
+
+     ◌ Which retry policy should the charge client use?
+       Recommend backoff: the gateway rate-limits bursts of retries.
+
+     ╭───────────────────────────────────────────────────────────────────────────────────────╮
+     │ ◉ Backoff, 3 tries  ✶ Recommended  Waits 0.5 s, 1 s, then 2 s; a failed charge sh… ▾  │
+     │ ○ Fixed 1 s, 5 tries  Up to 5 s before the error shows; bursts hit the rate limit. ▾  │
+     │ ○ Fail fast, no retry  The error shows at once; about 2% of charges fail on flaky… ▾  │
+     │          ╭─────────────────────────────────────────────────────────────────────────╮  │
+     │ ○ Other  │ Your own answer                                                         │  │
+     │          ╰─────────────────────────────────────────────────────────────────────────╯  │
+     ╰───────────────────────────────────────────────────────────────────────────────────────╯
+       ○ ⋯ Tell me more  None of these yet: the agent answers before you pick. 
+
+      1 picked · not sent yet                                                   Send answer 
+
+  ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘
 
   ╭─────────────────────────────────────────────────────────────────────────────────────────────╮
   │ Message Claude Code                                                                         │

@@ -92,10 +92,7 @@ fn the_more_field_fits_at_100_66_and_44_columns() {
         let mut a = app(w, true, data.clone());
         let shown = lines(&mut a);
         let text = shown.join("\n");
-        let right = shown.iter().find_map(|l| l.chars().position(|c| c == '╮')).unwrap();
-        for l in shown.iter().filter(|l| l.starts_with(" │")) {
-            assert_eq!(l.chars().nth(right), Some('│'), "a line runs past the card at {w}:\n{text}");
-        }
+        card_holds(&shown);
         assert!(shown.iter().any(|l| l.contains("How much slower")), "the text shows at {w}:\n{text}");
         assert!(text.contains("▐ Ask ▌") && text.contains("Tell me more"), "at {w}:\n{text}");
     }
@@ -127,4 +124,15 @@ fn the_default_placeholder_is_the_react_renderers() {
     );
     assert!(out(&mut a).is_empty());
     assert!(a.frame().plain().contains("What should the agent explain?"));
+}
+
+/// Inside the card (its notched fill, ▗▄▖ to ▝▀▘) nothing runs past its right edge, the column of its ▖.
+fn card_holds(lines: &[String]) {
+    let top = lines.iter().position(|l| l.contains('▖')).expect("a card");
+    let right = lines[top].chars().position(|c| c == '▖').unwrap();
+    let bottom = top + lines[top..].iter().position(|l| l.contains('▘')).expect("its bottom edge");
+    for l in &lines[top + 1..bottom] {
+        let past: String = l.chars().skip(right).collect();
+        assert!(past.trim().is_empty(), "a line runs past the card's edge:\n{}", lines.join("\n"));
+    }
 }

@@ -46,6 +46,14 @@ pub enum Control {
         value: Option<String>,
         state: Option<AskState>,
     },
+    /// A card's eyebrow, the row above it as bluedoc's web feed draws it: its kind in caps, a badge, the time.
+    /// Empty `kind` and `when` with no badge clear it.
+    Meta {
+        surface: String,
+        kind: String,
+        badge: Option<(String, String)>,
+        when: String,
+    },
     /// Mark ranges of a Markdown component's text.
     Marks {
         surface: String,
@@ -92,6 +100,14 @@ pub fn parse(line: &Value) -> Option<Result<Control, String>> {
             };
             Ok(Control::AskState { surface, component, value: s(body, "value"), state })
         }),
+        "meta" => surface().map(|surface| Control::Meta {
+            surface,
+            kind: s(body, "kind").unwrap_or_default(),
+            badge: s(body, "badge")
+                .filter(|b| !b.is_empty())
+                .map(|b| (b, s(body, "badgeTone").unwrap_or_else(|| "accent".into()))),
+            when: s(body, "when").unwrap_or_default(),
+        }),
         "marks" => surface().and_then(|surface| {
             let component = s(body, "componentId").ok_or("marks: componentId is missing")?;
             let marks = body
@@ -118,6 +134,18 @@ mod tests {
         let c =
             parse(&json!({"version": "1.0", "askState": {"surfaceId": "c1", "componentId": "go", "state": "sent"}}));
         assert!(matches!(c, Some(Ok(Control::AskState { state: Some(AskState::Sent), .. }))));
+        let c = parse(
+            &json!({"version": "1.0", "meta": {"surfaceId": "c1", "kind": "Go-ahead", "badge": "New", "when": "3 min"}}),
+        );
+        assert_eq!(
+            c,
+            Some(Ok(Control::Meta {
+                surface: "c1".into(),
+                kind: "Go-ahead".into(),
+                badge: Some(("New".into(), "accent".into())),
+                when: "3 min".into()
+            }))
+        );
         assert!(parse(&json!({"version": "1.0", "createSurface": {"surfaceId": "x"}})).is_none());
         assert!(matches!(parse(&json!({"version": "1.0", "focus": {}})), Some(Err(_))));
     }

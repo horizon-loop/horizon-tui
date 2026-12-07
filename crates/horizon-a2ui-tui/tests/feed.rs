@@ -219,3 +219,24 @@ fn a_rebuilt_card_keeps_its_place_and_the_focus() {
         Some("\x1b]52;c;Z2l0IHB1c2ggb3JpZ2luIGNvdXBvbi1zaWdub3V0CmdoIHByIGNyZWF0ZSAtLXJldmlld2VyIHNhbQ==\x07")
     );
 }
+
+#[test]
+fn a_meta_line_puts_the_eyebrow_above_its_card() {
+    let mut a = app(30);
+    fixture(&mut a, "goahead");
+    ctl(
+        &mut a,
+        json!({"version": "1.0", "meta": {"surfaceId": "c-goahead", "kind": "Go-ahead", "badge": "New", "when": "3 min"}}),
+    );
+    let text = a.frame().plain();
+    let lines: Vec<&str> = text.lines().collect();
+    let at = row_of(&text, "GO-AHEAD").expect("the eyebrow shows");
+    let eyebrow = lines[at].trim_end();
+    assert!(eyebrow.contains("New") && eyebrow.ends_with("3 min"), "{eyebrow:?}");
+    assert!(lines[at + 1].contains('▗'), "the card starts right under it:\n{text}");
+    // focus and clicks still land on the card's keys, a row lower
+    assert!(row_of(&text, "Go").unwrap() > at + 1);
+    // an empty meta clears it
+    ctl(&mut a, json!({"version": "1.0", "meta": {"surfaceId": "c-goahead"}}));
+    assert!(!a.frame().plain().contains("GO-AHEAD"));
+}

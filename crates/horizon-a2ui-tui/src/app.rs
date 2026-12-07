@@ -45,6 +45,13 @@ pub struct Opts {
 /// Key-bar entries: the key and what it does.
 type KeyList = Vec<(&'static str, String)>;
 
+/// A card's eyebrow: its kind, a badge (label, tone name), the time.
+struct Meta {
+    kind: String,
+    badge: Option<(String, String)>,
+    when: String,
+}
+
 struct AskOpen {
     target: Askable,
     text: String,
@@ -67,6 +74,8 @@ pub struct App {
     focus: Option<FocusId>,
     asks: HashMap<AskKey, AskState>,
     marks: HashMap<String, HashMap<String, Vec<Mark>>>,
+    /// Each card's eyebrow, from `meta` control lines.
+    metas: HashMap<String, Meta>,
     ask_mode: bool,
     ask: Option<AskOpen>,
     /// The element under the pointer while ⌥ (or ⌃) is held: it shows what a click would ask about.
@@ -112,6 +121,7 @@ impl App {
             focus: None,
             asks: HashMap::new(),
             marks: HashMap::new(),
+            metas: HashMap::new(),
             ask_mode: false,
             ask: None,
             hover: None,
@@ -207,6 +217,7 @@ impl App {
     /// Drops what the pane kept for a surface that is gone for good.
     fn forget(&mut self, id: &str) {
         self.marks.remove(id);
+        self.metas.remove(id);
         self.states.retain(|f, _| f.surface != id);
         self.asks.retain(|(s, _, _), _| s != id);
         if self.focus.as_ref().is_some_and(|f| f.surface == id) {
@@ -266,6 +277,13 @@ impl App {
             }
             Control::Marks { surface, component, marks } => {
                 self.marks.entry(surface).or_default().insert(component, marks);
+            }
+            Control::Meta { surface, kind, badge, when } => {
+                if kind.is_empty() && when.is_empty() && badge.is_none() {
+                    self.metas.remove(&surface);
+                } else {
+                    self.metas.insert(surface, Meta { kind, badge, when });
+                }
             }
         }
     }
@@ -1150,34 +1168,44 @@ impl App {
         let folded = self.folded.contains(sid) && !self.unfolded.contains(sid);
         let read_only = self.read_only.contains(sid);
         let mut cx = Cx::new(sid, self.focus.as_ref(), &self.states, &self.asks, marks, read_only);
-        let h = if folded {
-            widgets::outline(&mut s, x, 0, w, 1, None);
-            let c = s.fgc(Tok::FgSubtle, None);
-            s.put(x + 3, 1, "▸", c, Bg::Keep, Attrs::NONE);
-            let title = el.label();
-            let c = s.fgc(Tok::Fg, None);
-            let shown: String = title.chars().take((w - 18).max(0) as usize).collect();
-            s.put(x + 5, 1, &shown, c, Bg::Keep, Attrs::BOLD);
-            let show = FocusId { surface: sid.to_owned(), key: "__show".into() };
-            let focused = self.focus.as_ref() == Some(&show);
-            let kx = x + w - 10;
-            let st = if focused { KeyState::Focused } else { KeyState::Default };
-            let kw = widgets::key(&mut s, kx, 1, "Show", KeyVariant::Ghost, st, "", None);
-            if !read_only {
-                cx.focusables.push(Focusable {
-                    id: show,
-                    el: El { key: "__show".into(), ..el.clone() },
-                    kind: Kind::Show,
-                    x: kx,
-                    y: 1,
-                    w: kw,
-                    h: 1,
-                });
+        // the eyebrow (a meta control line) takes the row above the card
+        let top = match self.metas.get(sid) {
+            Some(m) => {
+                let badge = m.badge.as_ref().map(|(label, tone)| (label.as_str(), widgets::tone_of(tone)));
+                widgets::eyebrow(&mut s, x, 0, w, &m.kind, badge, &m.when);
+                1
             }
-            3
-        } else {
-            views::draw(&mut cx, &mut s, &el, x, 0, w)
+            None => 0,
         };
+        let h = top
+            + if folded {
+                widgets::card_frame(&mut s, x, top, w, 1, None);
+                let c = s.fgc(Tok::FgSubtle, None);
+                s.put(x + 3, top + 1, "▸", c, Bg::Keep, Attrs::NONE);
+                let title = el.label();
+                let c = s.fgc(Tok::Fg, None);
+                let shown: String = title.chars().take((w - 18).max(0) as usize).collect();
+                s.put(x + 5, top + 1, &shown, c, Bg::Keep, Attrs::BOLD);
+                let show = FocusId { surface: sid.to_owned(), key: "__show".into() };
+                let focused = self.focus.as_ref() == Some(&show);
+                let kx = x + w - 10;
+                let st = if focused { KeyState::Focused } else { KeyState::Default };
+                let kw = widgets::key(&mut s, kx, top + 1, "Show", KeyVariant::Ghost, st, "", None);
+                if !read_only {
+                    cx.focusables.push(Focusable {
+                        id: show,
+                        el: El { key: "__show".into(), ..el.clone() },
+                        kind: Kind::Show,
+                        x: kx,
+                        y: top + 1,
+                        w: kw,
+                        h: 1,
+                    });
+                }
+                3
+            } else {
+                views::draw(&mut cx, &mut s, &el, x, top, w)
+            };
         views::draw_markers(&mut s, &cx.markers);
         let (f, a) = (cx.focusables, cx.askables);
         Some((s, h, f, a))

@@ -249,17 +249,6 @@ pub fn icon(name: &str) -> &'static str {
     }
 }
 
-fn tone(name: &str) -> Tone {
-    match name {
-        "success" => Tone::Success,
-        "warning" => Tone::Warning,
-        "danger" => Tone::Danger,
-        "info" => Tone::Info,
-        "neutral" => Tone::Neutral,
-        _ => Tone::Accent,
-    }
-}
-
 fn variant(name: &str) -> KeyVariant {
     match name {
         "primary" => KeyVariant::Primary,
@@ -375,7 +364,7 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
         "CodeBlock" => code_view(cx, s, el, x, y, w),
         "Tag" => tag_view(cx, s, el, x, y),
         "Badge" => {
-            badge(s, x, y, el.str("label"), tone(el.str("tone")), icon(el.str("icon")), None);
+            badge(s, x, y, el.str("label"), tone_of(el.str("tone")), icon(el.str("icon")), None);
             1
         }
         "InlineAlert" => {
@@ -388,7 +377,7 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
                 },
                 name => icon(name),
             };
-            inline_alert(s, x, y, w, tone(t), el.str("title"), el.str("text"), ic)
+            inline_alert(s, x, y, w, tone_of(t), el.str("title"), el.str("text"), ic)
         }
         "Divider" => {
             let ch = if el.str("variant") == "dashed" { "┄" } else { "─" };
@@ -601,7 +590,7 @@ fn card_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i3
     let mut scratch = s.scratch(s.w, 400);
     let mut m = cx.scratch();
     let h = body(&mut m, &mut scratch, x + 3, 2, w - 6) - 2;
-    outline(s, x, y, w, h + 2, None);
+    card_frame(s, x, y, w, h + 2, None);
     body(cx, s, x + 3, y + 2, w - 6);
     cx.in_card = was;
     h + 4
@@ -807,7 +796,7 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
     }
     let body_h = qh + if thread.is_empty() { 0 } else { th + 1 };
     if framed_ {
-        outline(s, x, y, w, body_h + 2, None);
+        card_frame(s, x, y, w, body_h + 2, None);
     }
     question(s, qx, qy, qw, &q);
     // the parts' rows for focus and asks: options are regions named option-<id>

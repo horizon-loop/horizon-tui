@@ -45,12 +45,18 @@ fn key_and_bar(a: &mut App) -> (String, String) {
     (key, lines.last().cloned().unwrap_or_default())
 }
 
-/// Every row inside the card ends at its right border.
+/// Every row inside the card ends at its right edge.
 fn inside(a: &mut App) {
-    let lines = shown(a);
-    let right = lines.iter().find_map(|l| l.chars().position(|c| c == '╮')).unwrap();
-    for l in lines.iter().filter(|l| l.starts_with(" │")) {
-        assert_eq!(l.chars().nth(right), Some('│'), "a line runs past the card:\n{}", lines.join("\n"));
+    card_holds(&shown(a));
+}
+/// Inside the card (its notched fill, ▗▄▖ to ▝▀▘) nothing runs past its right edge, the column of its ▖.
+fn card_holds(lines: &[String]) {
+    let top = lines.iter().position(|l| l.contains('▖')).expect("a card");
+    let right = lines[top].chars().position(|c| c == '▖').unwrap();
+    let bottom = top + lines[top..].iter().position(|l| l.contains('▘')).expect("its bottom edge");
+    for l in &lines[top + 1..bottom] {
+        let past: String = l.chars().skip(right).collect();
+        assert!(past.trim().is_empty(), "a line runs past the card's edge:\n{}", lines.join("\n"));
     }
 }
 

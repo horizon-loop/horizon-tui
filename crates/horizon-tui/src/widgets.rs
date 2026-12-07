@@ -140,6 +140,35 @@ pub fn outline(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&str
     card(s, x, y, w, h, None, None, None, name);
 }
 
+/// A card, `h` rows inside: a raised fill with notched corners, ▗▄▖ above and ▝▀▘ below, so the fill starts half a
+/// row in, as HorizonUI's raised card sits on its canvas. Dark: the surface on the canvas; light (terminals are
+/// white): the canvas grey. 16 colours have no fills, so there it stays the rounded outline.
+pub fn card_frame(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&str>) {
+    if s.is16() {
+        outline(s, x, y, w, h, name);
+        return;
+    }
+    let under = s.bg_at(x, y);
+    // light: the canvas grey on a white terminal; on a terminal that is itself about that grey, the web's own white
+    // card on its canvas
+    let tok = if dark(s) {
+        Tok::Surface
+    } else {
+        let [l, a, b] = crate::color::oklab(Tok::Canvas.value(Scheme::Light).rgb);
+        let [l2, a2, b2] = crate::color::oklab(s.base);
+        let near = ((l - l2).powi(2) + (a - a2).powi(2) + (b - b2).powi(2)).sqrt() < 0.02;
+        if near { Tok::Surface } else { Tok::Canvas }
+    };
+    let fill = s.tok(tok, under);
+    let mid = (w - 2).max(0) as usize;
+    s.put(x, y, &format!("▗{}▖", "▄".repeat(mid)), fill, Bg::Set(under), Attrs::NONE);
+    s.fill(x, y + 1, w, h, fill);
+    s.put(x, y + h + 1, &format!("▝{}▘", "▀".repeat(mid)), fill, Bg::Set(under), Attrs::NONE);
+    if let Some(n) = name {
+        s.region(n, x, y, w, h + 2);
+    }
+}
+
 /// Focus on a row inside an outline: that row's two │ in the focus-ring colour.
 pub fn side_focus(s: &mut Screen, x: i32, y: i32, w: i32) {
     let ring = s.fgc(Tok::FocusRing, None);
@@ -342,6 +371,34 @@ impl Tone {
 }
 
 /// A soft badge: a tint pill with the tone's text. 16 colours: the tone's colour, no fill.
+/// A tone by its A2UI name; accent for anything else.
+pub fn tone_of(name: &str) -> Tone {
+    match name {
+        "success" => Tone::Success,
+        "warning" => Tone::Warning,
+        "danger" => Tone::Danger,
+        "info" => Tone::Info,
+        "neutral" => Tone::Neutral,
+        _ => Tone::Accent,
+    }
+}
+
+/// A card's eyebrow, the row above it as bluedoc's web feed draws it: the kind in caps, a badge, the time at the
+/// right end.
+pub fn eyebrow(s: &mut Screen, x: i32, y: i32, w: i32, kind: &str, badge_: Option<(&str, Tone)>, when: &str) {
+    let mut cx = x + 1;
+    if !kind.is_empty() {
+        cx += caps(s, cx, y, kind, Tok::FgSubtle) + 2;
+    }
+    if let Some((label, tone)) = badge_ {
+        badge(s, cx, y, label, tone, "", Some("eyebrow-badge"));
+    }
+    if !when.is_empty() {
+        let c = s.fgc(Tok::FgSubtle, None);
+        s.put(x + w - 1 - width(when), y, when, c, Bg::Keep, Attrs::NONE);
+    }
+}
+
 pub fn badge(s: &mut Screen, x: i32, y: i32, label: &str, tone: Tone, icon: &str, name: Option<&str>) -> i32 {
     let text = if icon.is_empty() { label.to_owned() } else { format!("{icon} {label}") };
     let (tint_tok, fg_tok) = tone.toks();
@@ -848,7 +905,7 @@ pub fn framed(
 ) -> i32 {
     let mut scratch = s.scratch(s.w, 200);
     let h = body(&mut scratch, x + 3, 2, w - 6) - 2;
-    outline(s, x, y, w, h + 2, Some(name));
+    card_frame(s, x, y, w, h + 2, Some(name));
     body(s, x + 3, y + 2, w - 6);
     h + 4
 }
@@ -865,7 +922,7 @@ pub fn collapsed(
     when: &str,
     name: &str,
 ) -> i32 {
-    outline(s, x, y, w, 1, Some(name));
+    card_frame(s, x, y, w, 1, Some(name));
     let c = s.fgc(Tok::Success, None);
     s.put(x + 3, y + 1, "✓", c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::Fg, None);

@@ -84,12 +84,14 @@ fn a_marker_on_an_option_keeps_the_row_inside_its_outline() {
     }
 }
 
-/// Inside a card every line ends on the card's right border, at the same column as its top-right corner.
+/// Inside the card (its notched fill, ▗▄▖ to ▝▀▘) nothing runs past its right edge, the column of its ▖.
 fn borders_hold(lines: &[String]) {
-    let col = |l: &str, c: char| l.chars().position(|x| x == c);
-    let right = lines.iter().find_map(|l| col(l, '╮')).expect("a card");
-    for l in lines.iter().filter(|l| l.starts_with(" │")) {
-        assert_eq!(l.chars().nth(right), Some('│'), "a line runs past the card's border:\n{}", lines.join("\n"));
+    let top = lines.iter().position(|l| l.contains('▖')).expect("a card");
+    let right = lines[top].chars().position(|c| c == '▖').unwrap();
+    let bottom = top + lines[top..].iter().position(|l| l.contains('▘')).expect("its bottom edge");
+    for l in &lines[top + 1..bottom] {
+        let past: String = l.chars().skip(right).collect();
+        assert!(past.trim().is_empty(), "a line runs past the card's edge:\n{}", lines.join("\n"));
     }
 }
 

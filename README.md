@@ -51,6 +51,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | `copy` | `{text}` | Puts text on the clipboard (OSC 52). |
 | `askState` | `{surfaceId, componentId, value?, state}` | Sets an asked element's marker: `sent`, `answered`, or none to clear it. |
 | `marks` | `{surfaceId, componentId, marks: [{id, text}]}` | Underlines those ranges of a Markdown component's text and makes them focusable. |
+| `meta` | `{surfaceId, kind?, badge?, badgeTone?, when?}` | The card's eyebrow, the row above it: its kind in caps, a badge (accent unless `badgeTone`), the time at the right. All empty clears it. |
 
 **stdout** carries one JSON line per thing the user does:
 

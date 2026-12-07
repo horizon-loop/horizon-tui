@@ -417,7 +417,7 @@ fn states(scheme: Scheme, depth: Depth) -> Screen {
     };
     field(&mut s, ox + 11, oy + 3, ow - 12, &f, Some("other-typing"));
     caps(&mut s, rx, 13, "Answered card, folded", Tok::FgSubtle);
-    outline(&mut s, rx, 14, 32, 1, Some("answered-card"));
+    card_frame(&mut s, rx, 14, 32, 1, Some("answered-card"));
     put(&mut s, rx + 2, 15, "✓", Tok::Success, Attrs::BOLD);
     put(&mut s, rx + 4, 15, "Retry policy", Tok::Fg, Attrs::BOLD);
     badge(&mut s, rx + 18, 15, "Fixed 1 s", Tone::Success, "✓", Some("answer-pill"));
