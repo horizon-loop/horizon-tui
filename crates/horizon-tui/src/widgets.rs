@@ -917,6 +917,11 @@ pub struct QuestionView {
     pub allow_other: bool,
     pub allow_more: bool,
     pub other_text: String,
+    /// Tell me more's own text (`moreText`), when the question has one: a field opens under the Tell me more row
+    /// while it is the pick. `None`: no field, as before.
+    pub more_text: Option<String>,
+    /// The Tell me more field's placeholder (`morePlaceholder`).
+    pub more_placeholder: String,
     pub multiple: bool,
     pub status_line: String,
     pub key_label: String,
@@ -939,6 +944,8 @@ impl Default for QuestionView {
             allow_other: true,
             allow_more: true,
             other_text: String::new(),
+            more_text: None,
+            more_placeholder: String::new(),
             multiple: false,
             status_line: "1 picked · not sent yet".into(),
             key_label: "Answer".into(),
@@ -1001,7 +1008,23 @@ impl QuestionView {
     pub fn height(&self, w: i32) -> i32 {
         let body: i32 = self.rows(w).iter().map(|r| r.2).sum();
         let head = card_head_rows(w, &self.title, &self.description, &self.kind, &self.when, false);
-        head + 1 + body + 2 + if self.allow_more { 2 } else { 1 } + 1
+        head + 1
+            + body
+            + 2
+            + if self.allow_more { 2 } else { 1 }
+            + if self.more_open() { self.more_rows(w) + 3 } else { 0 }
+            + 1
+    }
+
+    /// Rows of Tell me more's field: its text wrapped, 1 to 4.
+    fn more_rows(&self, w: i32) -> i32 {
+        let text = self.more_text.as_deref().unwrap_or_default();
+        (wrap_field(text, w - 6).len() as i32).clamp(1, 4)
+    }
+
+    /// Tell me more is the pick and the question has a field for it.
+    pub fn more_open(&self) -> bool {
+        self.allow_more && self.more_text.is_some() && self.value.iter().any(|v| v == "more")
     }
 }
 
@@ -1151,11 +1174,31 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         }
         pill(s, x + 1, ry, &spans, fill, focus == Some("more"), false, Some("tell-me-more"), true);
         ry += 2;
+        if q.more_open() {
+            // the field under the Tell me more row, past its focus ring's row, like Other's
+            let editing = focus == Some("moretext");
+            let rows = q.more_rows(w);
+            let f = FieldView {
+                value: q.more_text.as_deref().unwrap_or_default(),
+                placeholder: &q.more_placeholder,
+                focused: editing,
+                cursor: editing,
+                rows,
+                top: rows,
+                ..Default::default()
+            };
+            field(s, x + 1, ry, w - 2, &f, Some("more-field"));
+            ry += rows + 3;
+        }
     } else {
         ry += 1;
     }
+    // the status line ends before the send key
+    let room = if q.show_key { w - width(&q.key_label) - 4 - 3 } else { w - 2 };
+    let status =
+        if width(&q.status_line) <= room { q.status_line.clone() } else { py_prefix(&q.status_line, room - 1) + "…" };
     let c = s.fgc(Tok::FgSubtle, None);
-    s.put(x + 1, ry, &q.status_line, c, Bg::Keep, Attrs::NONE);
+    s.put(x + 1, ry, &status, c, Bg::Keep, Attrs::NONE);
     if q.show_key {
         let state = if focus == Some("key") { KeyState::Focused } else { KeyState::Default };
         key(s, x + w - width(&q.key_label) - 4, ry, &q.key_label, KeyVariant::Primary, state, "", Some("answer"));

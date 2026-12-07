@@ -721,8 +721,16 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
     if allow_other {
         parts.push("other".into());
     }
+    // Tell me more's own field (moreText), open while Tell me more is the pick
+    let more_text =
+        (el.props.contains_key("moreText") || el.binding("moreText").is_some()).then(|| el.str("moreText").to_owned());
+    let more_picked = value.iter().any(|v| v == "more");
+    let more_open = allow_more && more_text.is_some() && more_picked;
     if allow_more {
         parts.push("more".into());
+        if more_open {
+            parts.push("moretext".into());
+        }
     }
     let answered = el.str("status") == "answered";
     let sending = el.str("status") == "sending";
@@ -736,6 +744,8 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         "Answered".to_owned()
     } else if sending {
         "Sending…".to_owned()
+    } else if more_open {
+        "Tell me more · not asked yet".to_owned()
     } else if picked == 0 && value.is_empty() {
         "Nothing picked yet".to_owned()
     } else if value.iter().any(|v| options.iter().any(|o| o.recommended && &o.id == v)) && picked == 1 {
@@ -762,9 +772,15 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         allow_other,
         allow_more,
         other_text: el.str("otherText").to_owned(),
+        more_text,
+        more_placeholder: match el.str("morePlaceholder") {
+            "" => "What do you want to know?".to_owned(),
+            p => p.to_owned(),
+        },
         multiple: el.flag("multiple"),
         status_line,
-        key_label: "Answer".into(),
+        // the send key asks while Tell me more (with its field) is the pick
+        key_label: if more_open { "Ask" } else { "Answer" }.into(),
         show_key: has_key,
     };
     let thread: Vec<(String, String, bool)> = el
@@ -806,7 +822,8 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
     if !answered && !el.flag("disabled") {
         cx.focusable(el, Kind::Question(parts.clone()), qx, qy, qw, qh);
     }
-    for (part, region) in [("other", "other"), ("more", "tell-me-more"), ("key", "answer")] {
+    for (part, region) in [("other", "other"), ("more", "tell-me-more"), ("moretext", "more-field"), ("key", "answer")]
+    {
         if let Some(r) = s.region_of(region).cloned() {
             cx.askable(el, Some(part), ask_label(el), r.x, r.y, r.w, r.h);
         }

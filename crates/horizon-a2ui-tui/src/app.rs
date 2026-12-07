@@ -574,7 +574,7 @@ impl App {
                     self.state_mut(&f.id).cursor = c + 1
                 }
             }
-            KeyCode::Right if !matches!(part.as_str(), "other" | "more" | "key") => {
+            KeyCode::Right if !matches!(part.as_str(), "other" | "more" | "moretext" | "key") => {
                 self.state_mut(&f.id).open = Some(part);
             }
             KeyCode::Left => {
@@ -585,6 +585,23 @@ impl App {
                 "other" => {
                     self.pick(&surface, &f.el, "other");
                     let n = f.el.str("otherText").chars().count();
+                    let s = self.state_mut(&f.id);
+                    s.editing = true;
+                    s.caret = n;
+                }
+                // Tell me more with its own field: picking it opens the field (the next part) for typing
+                "more" if has_more_text(&f.el) => {
+                    if !is_picked(&f.el, "more") {
+                        self.pick(&surface, &f.el, "more");
+                    }
+                    let n = f.el.str("moreText").chars().count();
+                    let s = self.state_mut(&f.id);
+                    s.cursor = c + 1;
+                    s.editing = true;
+                    s.caret = n;
+                }
+                "moretext" => {
+                    let n = f.el.str("moreText").chars().count();
                     let s = self.state_mut(&f.id);
                     s.editing = true;
                     s.caret = n;
@@ -639,13 +656,15 @@ impl App {
 
     fn edit_key(&mut self, f: &Focusable, k: KeyEvent) {
         let surface = f.id.surface.clone();
+        let st = self.states.get(&f.id).cloned().unwrap_or_default();
         let (prop, multiline) = match &f.kind {
+            // a Question's field: Tell me more's when that part has the cursor, else Other's
+            Kind::Question(parts) if parts.get(st.cursor).is_some_and(|p| p == "moretext") => ("moreText", false),
             Kind::Question(_) => ("otherText", false),
             Kind::Field { multiline } => ("value", *multiline),
             _ => return,
         };
         let mut chars: Vec<char> = f.el.str(prop).chars().collect();
-        let st = self.states.get(&f.id).cloned().unwrap_or_default();
         let mut caret = st.caret.min(chars.len());
         let alt = k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::SHIFT);
         let mut changed = false;
@@ -669,8 +688,15 @@ impl App {
             }
             KeyCode::Enter => {
                 self.state_mut(&f.id).editing = false;
-                if matches!(f.kind, Kind::Field { .. }) {
-                    self.move_focus(1);
+                match &f.kind {
+                    Kind::Field { .. } => self.move_focus(1),
+                    // a Question's field keeps its text; the send key is next
+                    Kind::Question(parts) => {
+                        if let Some(k) = parts.iter().position(|p| p == "key") {
+                            self.state_mut(&f.id).cursor = k;
+                        }
+                    }
+                    _ => {}
                 }
                 return;
             }
@@ -803,7 +829,16 @@ impl App {
             Kind::Field { .. } | Kind::Question(_) => {
                 let editing_other = matches!(f.kind, Kind::Question(_));
                 if editing_other || matches!(f.kind, Kind::Field { .. }) {
-                    let prop = if editing_other { "otherText" } else { "value" };
+                    let cursor = self.states.get(&f.id).map_or(0, |s| s.cursor);
+                    let on_more =
+                        matches!(&f.kind, Kind::Question(p) if p.get(cursor).is_some_and(|p| p == "moretext"));
+                    let prop = if on_more {
+                        "moreText"
+                    } else if editing_other {
+                        "otherText"
+                    } else {
+                        "value"
+                    };
                     let n = f.el.str(prop).chars().count();
                     let st = self.state_mut(&f.id);
                     if !st.editing {
@@ -901,6 +936,18 @@ impl App {
                             s.editing = true;
                             s.caret = n;
                         }
+                        // Tell me more's field, or Tell me more with a field: type into it
+                        "moretext" | "more" if has_more_text(&f.el) => {
+                            if !is_picked(&f.el, "more") {
+                                self.pick(&surface, &f.el, "more");
+                            }
+                            let at = parts.iter().position(|p| p == "more").map_or(0, |i| i + 1);
+                            let n = f.el.str("moreText").chars().count();
+                            let s = self.state_mut(&f.id);
+                            s.cursor = at;
+                            s.editing = true;
+                            s.caret = n;
+                        }
                         other => {
                             let other = other.to_owned();
                             self.pick(&surface, &f.el, &other);
@@ -929,7 +976,9 @@ impl App {
         let st = self.states.get(&f.id).cloned().unwrap_or_default();
         let value = match &f.kind {
             Kind::Segmented(v) => v.get(st.cursor).cloned(),
-            Kind::Question(p) => p.get(st.cursor).cloned().filter(|p| !matches!(p.as_str(), "other" | "more" | "key")),
+            Kind::Question(p) => {
+                p.get(st.cursor).cloned().filter(|p| !matches!(p.as_str(), "other" | "more" | "moretext" | "key"))
+            }
             _ => None,
         };
         let target = self
@@ -1101,6 +1150,12 @@ impl App {
                 v
             }
             Some(Kind::Segmented(_)) => vec![("←→", "pick"), ("Space", "choose"), ("Tab", "next")],
+            // the send key asks while Tell me more (with its field) is the pick
+            Some(Kind::Question(_))
+                if cur.as_ref().is_some_and(|f| has_more_text(&f.el) && is_picked(&f.el, "more")) =>
+            {
+                vec![("↑↓", "option"), ("Space", "pick"), ("Enter", "ask")]
+            }
             Some(Kind::Question(_)) => vec![("↑↓", "option"), ("Space", "pick"), ("→", "open"), ("Enter", "answer")],
             Some(Kind::Drop) => vec![("⌘V", "paste a path"), ("Tab", "next")],
             Some(Kind::Mark(_)) => vec![("←→", "mark"), ("Enter", "open its card")],
@@ -1288,6 +1343,16 @@ impl App {
         self.askables = askables;
         screen
     }
+}
+
+/// Whether a Question has Tell me more's own text (`moreText`).
+fn has_more_text(el: &El) -> bool {
+    el.props.contains_key("moreText") || el.binding("moreText").is_some()
+}
+
+/// Whether a Question's value holds `id`.
+fn is_picked(el: &El, id: &str) -> bool {
+    el.props.get("value").and_then(Value::as_array).is_some_and(|v| v.iter().any(|x| x == id))
 }
 
 /// Text safe inside an OSC sequence.
