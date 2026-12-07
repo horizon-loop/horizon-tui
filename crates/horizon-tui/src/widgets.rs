@@ -60,7 +60,7 @@ pub fn md(s: &mut Screen, x: i32, y: i32, w: i32, text: &str, fg: Tok, bold: boo
                 if s.rich {
                     // board f9: a sunken pill under the code's cells
                     let well = s.tok(sunk(s), under);
-                    pill_shape(s, cx, ly, width(t) + 2, well, None);
+                    pill_shape(s, cx, ly, width(t) + 2, LINE_ROWS, well, None);
                     let fg = s.tok(Tok::Fg, well);
                     s.put(cx + 1, ly, t, fg, Bg::Keep, attrs);
                     cx += width(t) + 2;
@@ -287,9 +287,14 @@ pub fn scrollbar(s: &mut Screen, x: i32, y: i32, h: i32, start: i32, size: i32) 
 
 // ---------- the rich mode: pixels under the text ----------
 
-/// The boards' rich radii, in pixels at a 17 px row: a pill's ends, a focus ring's.
-const PILL_R: f32 = 7.14;
-const RING_R: f32 = 11.56;
+/// Rich-mode pill heights in rows, centred on the text's row, from HorizonUI's own sizes at a 17 px row: a key
+/// (32 px) and a segmented track take the free half rows above and below them (their focus ring's rows); a badge
+/// or a chip a little; a field, its label above it, none.
+pub const KEY_ROWS: f32 = 1.6;
+pub const CHIP_ROWS: f32 = 1.2;
+pub const TRACK_ROWS: f32 = 1.7;
+pub const SEGMENT_ROWS: f32 = 1.3;
+pub const LINE_ROWS: f32 = 0.84;
 
 /// A rich-mode rounded rectangle from cell colours (ANSI colours have none: 16-colour panes draw no chrome).
 #[allow(clippy::too_many_arguments)]
@@ -323,12 +328,33 @@ pub fn block(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, fill: Option<Color>
     s.put(x, y + h - 1, &format!("▝{}▘", "▀".repeat(n)), fill, Bg::Set(bottom), Attrs::NONE);
 }
 
-/// The rich mode's pill: a rounded rectangle across `w` cells of row `y`, a little inside the cell edges, its cells
-/// marked with the fill.
-fn pill_shape(s: &mut Screen, x: i32, y: i32, w: i32, fill: Option<Color>, line: Option<Color>) {
-    rect_shape(s, x as f32 + 0.1, y as f32 + 0.08, w as f32 - 0.2, 0.84, PILL_R, fill, line);
+/// The rich mode's pill: a stadium across `w` cells, `h` rows tall centred on row `y`, a little inside the cell
+/// edges; its row's cells marked with the fill.
+#[allow(clippy::too_many_arguments)]
+fn pill_shape(s: &mut Screen, x: i32, y: i32, w: i32, h: f32, fill: Option<Color>, line: Option<Color>) {
+    let top = y as f32 + 0.5 - h / 2.0;
+    rect_shape(s, x as f32 + 0.1, top, w as f32 - 0.2, h, h * 8.5, fill, line);
     if fill.is_some() {
         s.mark(x, y, w, 1, fill);
+    }
+}
+
+/// The rich mode's focus ring around a pill `h` rows tall on row `y`, cells x0..=x1: 2 px, a little outside it.
+fn ring_shape(s: &mut Screen, x0: i32, x1: i32, y: i32, h: f32) {
+    if let Some(c) = rgb(s.fgc(Tok::FocusRing, None)) {
+        let rh = h + 0.52;
+        s.chrome.push(Shape::Rect {
+            x: x0 as f32 - 0.35,
+            y: y as f32 + 0.5 - rh / 2.0,
+            w: (x1 - x0) as f32 + 1.7,
+            h: rh,
+            r: rh * 8.5,
+            fill: None,
+            line: Some(c),
+            line_w: 2.0,
+            line_alpha: 1.0,
+            dash: false,
+        });
     }
 }
 
@@ -407,21 +433,8 @@ pub fn radio(s: &mut Screen, x: i32, y: i32, on: bool) {
 pub fn ring_around(s: &mut Screen, x0: i32, x1: i32, y: i32) {
     let ring = s.fgc(Tok::FocusRing, None);
     if s.rich {
-        // a 2 px ring around the pill, as the boards' rich columns draw it
-        if let Some(c) = rgb(ring) {
-            s.chrome.push(Shape::Rect {
-                x: x0 as f32 - 0.35,
-                y: y as f32 - 0.18,
-                w: (x1 - x0) as f32 + 1.7,
-                h: 1.36,
-                r: RING_R,
-                fill: None,
-                line: Some(c),
-                line_w: 2.0,
-                line_alpha: 1.0,
-                dash: false,
-            });
-        }
+        // a 2 px ring around the one-row pill, as the boards' rich columns draw it
+        ring_shape(s, x0, x1, y, LINE_ROWS);
         return;
     }
     let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
@@ -451,6 +464,23 @@ pub fn pill(
     name: Option<&str>,
     pad: bool,
 ) -> i32 {
+    pill_h(s, x, y, spans, fill, focused, rev, name, pad, LINE_ROWS)
+}
+
+/// [`pill`] whose rich-mode stadium is `h` rows tall (its focus ring around it).
+#[allow(clippy::too_many_arguments)]
+pub fn pill_h(
+    s: &mut Screen,
+    x: i32,
+    y: i32,
+    spans: &[Span],
+    fill: Option<Color>,
+    focused: bool,
+    rev: bool,
+    name: Option<&str>,
+    pad: bool,
+    h: f32,
+) -> i32 {
     let under = s.bg_at(x, y);
     let (lc, rc) = if s.round { ROUND } else { HALF };
     let padding = [span(" ", None, Attrs::NONE)];
@@ -458,13 +488,13 @@ pub fn pill(
         if pad { padding.iter().chain(spans.iter()).chain(padding.iter()).collect() } else { spans.iter().collect() };
     let n: i32 = inner.iter().map(|(t, _, _)| width(t)).sum();
     if s.rich && !rev {
-        pill_shape(s, x, y, n + 2, fill, None);
+        pill_shape(s, x, y, n + 2, h, fill, None);
         let mut cx = x + 1;
         for (t, fg, attrs) in inner {
             cx += s.put(cx, y, t, *fg, Bg::Keep, *attrs);
         }
         if focused {
-            ring_around(s, x, x + n + 1, y);
+            ring_shape(s, x, x + n + 1, y, h);
         }
         if let Some(nm) = name {
             s.region(nm, x, y, n + 2, 1);
@@ -571,7 +601,7 @@ pub fn key(
             s.tok(fg_tok, fill.or(under))
         };
     }
-    let w = pill(s, x, y, &[span(text, fg, bold)], fill, focused, false, name, true);
+    let w = pill_h(s, x, y, &[span(text, fg, bold)], fill, focused, false, name, true, KEY_ROWS);
     if s.rich && !icon.is_empty() {
         icon_at(s, x + 2, y, icon, fg);
     }
@@ -653,7 +683,7 @@ pub fn badge(s: &mut Screen, x: i32, y: i32, label: &str, tone: Tone, icon: &str
     }
     let tint = s.tok(tint_tok, s.bg_at(x, y));
     let fg = s.tok(fg_tok, tint);
-    let w = pill(s, x, y, &[span(text, fg, Attrs::NONE)], tint, false, false, name, false);
+    let w = pill_h(s, x, y, &[span(text, fg, Attrs::NONE)], tint, false, false, name, false, CHIP_ROWS);
     if s.rich && !icon.is_empty() {
         icon_at(s, x + 1, y, icon, fg);
     }
@@ -693,7 +723,7 @@ pub fn tag(
     }
     let fill = s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, s.bg_at(x, y));
     let spans: Vec<Span> = parts.into_iter().map(|(t, k)| span(t, s.tok(k, fill), Attrs::NONE)).collect();
-    let w = pill(s, x, y, &spans, fill, focused, false, name, false);
+    let w = pill_h(s, x, y, &spans, fill, focused, false, name, false, CHIP_ROWS);
     if s.rich && !icon.is_empty() {
         let c = s.tok(Tok::FgSubtle, fill);
         icon_at(s, x + 1, y, icon, c);
@@ -724,7 +754,7 @@ pub fn segmented(
     let w = segmented_width(options);
     if s.rich {
         let line = s.tok(Tok::LineSoft, track);
-        pill_shape(s, x, y, w, track, line);
+        pill_shape(s, x, y, w, TRACK_ROWS, track, line);
     } else if track.is_some() {
         s.put(x, y, lc, track, Bg::Set(under), Attrs::NONE);
         s.fill(x + 1, y, w - 2, 1, track);
@@ -736,7 +766,7 @@ pub fn segmented(
         let sw = width(t) + 4;
         let on = selected == Some(i);
         if on && s.rich {
-            pill_shape(s, cx, y, sw, raised, None);
+            pill_shape(s, cx, y, sw, SEGMENT_ROWS, raised, None);
             let fg = s.tok(Tok::Fg, raised);
             s.put(cx + 2, y, t, fg, Bg::Keep, Attrs::NONE);
         } else if on {
@@ -769,7 +799,11 @@ pub fn segmented(
         cx += sw;
     }
     if let Some((x0, x1)) = ring {
-        ring_around(s, x0, x1, y);
+        if s.rich {
+            ring_shape(s, x0 - 1, x1 + 1, y, SEGMENT_ROWS);
+        } else {
+            ring_around(s, x0, x1, y);
+        }
     }
     if let Some(n) = name {
         s.region(n, x, y, w, 1);
@@ -893,7 +927,7 @@ pub fn field(s: &mut Screen, x: i32, y: i32, w: i32, f: &FieldView, name: Option
         if s.rich {
             let line = if f.focused { ring } else { s.tok(Tok::LineSoft, fill) };
             if rows == 1 {
-                pill_shape(s, x, fy, w, fill, line);
+                pill_shape(s, x, fy, w, 1.0, fill, line);
             } else {
                 block(s, x, fy, w, rows + 2, fill, line, 10.0);
             }
@@ -1085,7 +1119,10 @@ pub fn code_block(
         let panel = s.tok(if dark(s) { Tok::Panel } else { Tok::Canvas }, under);
         let code_bg = s.tok(if dark(s) { sunk(s) } else { Tok::Surface }, panel);
         block(s, x, y, w, n + 4, panel, None, 12.0);
-        rect_shape(s, x as f32, y as f32 + 2.0, w as f32, n as f32 + 1.5, 0.0, code_bg, None);
+        // the code band: square under the header, round at the panel's bottom corners
+        let (top, bottom) = (y as f32 + 2.0, (y + n) as f32 + 3.5);
+        rect_shape(s, x as f32, top, w as f32, (bottom - top - 1.0).max(0.0), 0.0, code_bg, None);
+        rect_shape(s, x as f32, (bottom - 1.5).max(top), w as f32, (bottom - top).min(1.5), 12.0, code_bg, None);
         s.mark(x, y + 2, w, n + 1, code_bg);
         s.region("code", x, y, w, h + 2);
         code_bg
@@ -1592,7 +1629,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 let label =
                     if width(&o.label) <= room { o.label.clone() } else { py_prefix(&o.label, room - 1) + "…" };
                 let c = s.fgc(Tok::Fg, None);
-                let mut cx = x + 5 + s.put(x + 5, ry, &label, c, Bg::Keep, Attrs::NONE);
+                let a = if s.rich { Attrs::BOLD } else { Attrs::NONE };
+                let mut cx = x + 5 + s.put(x + 5, ry, &label, c, Bg::Keep, a);
                 if o.recommended && cx + 2 < right - 2 {
                     let c = s.fgc(Tok::Ai1, None);
                     icon_at(s, cx + 2, ry, "✶", c);
@@ -1654,7 +1692,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             (QRow::Other, _) => {
                 radio(s, x + 2, ry, picked("other"));
                 let c = s.fgc(Tok::Fg, None);
-                s.put(x + 5, ry, "Other", c, Bg::Keep, Attrs::NONE);
+                let a = if s.rich { Attrs::BOLD } else { Attrs::NONE };
+                s.put(x + 5, ry, "Other", c, Bg::Keep, a);
                 let f = FieldView {
                     value: &q.other_text,
                     placeholder: "Your own answer",
@@ -1715,7 +1754,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         // a rounded row: arcs at its ends, ▁ above and ▔ below; in the rich mode a pill's outline
         let line = s.fgc(if focus == Some("more") { Tok::FocusRing } else { Tok::Line }, None);
         if s.rich {
-            pill_shape(s, x, ry, w, None, line);
+            pill_shape(s, x, ry, w, KEY_ROWS, None, line);
         } else {
             let (l, r) = if s.round { ARCS } else { ("▕", "▏") };
             s.put(x, ry, l, line, Bg::Keep, Attrs::NONE);
