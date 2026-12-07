@@ -3,11 +3,13 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture};
 use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
 use crossterm::{cursor, execute};
 use horizon_tui::color::{Color as HzColor, Depth, nearest_xterm};
+use horizon_tui::kitty::{self, Kitty, Picture};
 use horizon_tui::screen::{Attrs, Screen};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -19,7 +21,12 @@ use ratatui::widgets::Widget;
 pub struct Tty {
     pub terminal: Terminal<CrosstermBackend<File>>,
     mouse: bool,
+    /// The rich mode's pictures in the terminal.
+    kitty: Kitty,
 }
+
+/// Pictures were placed: on the way out they are deleted.
+static PICTURES: AtomicBool = AtomicBool::new(false);
 
 fn open_tty() -> io::Result<File> {
     OpenOptions::new().read(true).write(true).open("/dev/tty")
@@ -32,6 +39,9 @@ pub fn restore(mouse: bool) {
             // and the pointer shape back, where point and ask changed it (OSC 22; ignored elsewhere)
             let _ = tty.write_all(b"\x1b]22;default\x07");
             let _ = execute!(tty, DisableMouseCapture);
+        }
+        if PICTURES.load(Ordering::Relaxed) {
+            let _ = tty.write_all(kitty::DELETE_ALL.as_bytes());
         }
         let _ = execute!(tty, DisableBracketedPaste, LeaveAlternateScreen, cursor::Show);
         let _ = tty.flush();
@@ -53,7 +63,7 @@ impl Tty {
             hook(info);
         }));
         let terminal = Terminal::new(CrosstermBackend::new(out))?;
-        Ok(Tty { terminal, mouse })
+        Ok(Tty { terminal, mouse, kitty: Kitty::default() })
     }
 
     pub fn size(&self) -> (i32, i32) {
@@ -66,6 +76,23 @@ impl Tty {
             f.render_widget(Cells { screen, depth, ascii }, area);
         })?;
         Ok(())
+    }
+
+    /// The rich mode: brings the terminal's pictures to this frame's (after [`Tty::draw`]).
+    pub fn pictures(&mut self, pictures: &[Picture]) -> io::Result<()> {
+        let seqs = self.kitty.frame(pictures);
+        if seqs.is_empty() {
+            return Ok(());
+        }
+        PICTURES.store(true, Ordering::Relaxed);
+        let out = self.terminal.backend_mut();
+        out.write_all(seqs.as_bytes())?;
+        out.flush()
+    }
+
+    /// After a resize: the terminal clears the screen and the placements with it.
+    pub fn resized(&mut self) {
+        self.kitty.replace_all();
     }
 
     /// Writes raw sequences (OSC 9/777 notifications, OSC 52 clipboard, the bell with `--bell`).
@@ -144,7 +171,9 @@ impl Widget for Cells<'_> {
                 if cell.cont {
                     continue;
                 }
-                let mut style = Style::default().fg(col(cell.fg)).bg(col(cell.bg));
+                // a cell over chrome pixels keeps the terminal's default background, so the picture shows
+                let bg = if cell.pix { Color::Reset } else { col(cell.bg) };
+                let mut style = Style::default().fg(col(cell.fg)).bg(bg);
                 let mut m = Modifier::empty();
                 if cell.attrs.contains(Attrs::BOLD) {
                     m |= Modifier::BOLD;

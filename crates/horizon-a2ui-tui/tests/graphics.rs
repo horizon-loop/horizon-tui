@@ -85,3 +85,73 @@ fn device_attributes_without_kitty_mean_cells_at_once() {
     assert_eq!((v["rich"].as_str(), v["richWhy"].as_str()), (Some("cells"), Some("no kitty graphics")), "{v}");
     assert!(took < Duration::from_millis(600), "DA1 ends the wait: {took:?}");
 }
+
+fn quote(p: &Path) -> String {
+    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+}
+
+#[test]
+fn the_rich_mode_places_a_cards_chrome_and_deletes_it_with_the_card() {
+    let dir = std::env::temp_dir();
+    let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed/options.jsonl");
+    let first = std::fs::read_to_string(&card).unwrap();
+    let sid = first.split("\"surfaceId\": \"").nth(1).and_then(|s| s.split('"').next()).unwrap().to_owned();
+    let del = dir.join(format!("hz-a2ui-tui-rich-del-{}.jsonl", std::process::id()));
+    std::fs::write(&del, format!("{{\"version\": \"1.0\", \"deleteSurface\": {{\"surfaceId\": \"{sid}\"}}}}\n"))
+        .unwrap();
+    let bin = Path::new(env!("CARGO_BIN_EXE_horizon-a2ui-tui"));
+    // the card, then (once its picture is placed) its deleteSurface; stdin stays open so only q ends the pane
+    let script = format!(
+        "(cat {}; sleep 2; cat {}; sleep 20) | {} --graphics auto --theme dark --color truecolor > /dev/null",
+        quote(&card),
+        quote(&del),
+        quote(bin)
+    );
+    let pty = native_pty_system().openpty(PtySize { rows: 34, cols: 100, pixel_width: 0, pixel_height: 0 }).unwrap();
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args(["-c", &script]);
+    cmd.env("TERM", "xterm-kitty");
+    for k in ["TERM_PROGRAM", "TMUX", "HERDR_PANE_ID", "HERDR_ENV", "HC_TERMINAL_ID", "NO_COLOR"] {
+        cmd.env_remove(k);
+    }
+    let mut child = pty.slave.spawn_command(cmd).unwrap();
+    drop(pty.slave);
+    let mut reader = pty.master.try_clone_reader().unwrap();
+    let mut writer = pty.master.take_writer().unwrap();
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut seen = Vec::new();
+    let wait_for = |what: &str, seen: &mut Vec<u8>| {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            if String::from_utf8_lossy(seen).contains(what) {
+                return true;
+            }
+            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(50)) {
+                seen.extend(chunk);
+            }
+        }
+        false
+    };
+    assert!(wait_for("\x1b[c", &mut seen), "the startup query");
+    // a kitty terminal with 8 x 16 px cells
+    writer.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[6;16;8t\x1b[?62;22c").unwrap();
+    writer.flush().unwrap();
+    assert!(wait_for("\x1b_Ga=t,f=100,i=1,q=2,", &mut seen), "the card's chrome is sent as a PNG");
+    assert!(wait_for(",z=-1073741825,C=1,q=2\x1b\\", &mut seen), "and placed under the cells");
+    let text = String::from_utf8_lossy(&seen).into_owned();
+    assert!(text.contains("\x1b_Ga=p,i=1,p=1,x=0,y=0,w=800,"), "at the pane's width: {text:?}");
+    assert!(wait_for("\x1b_Ga=d,d=I,i=1,q=2\x1b\\", &mut seen), "deleteSurface deletes the picture");
+    writer.write_all(b"q").unwrap();
+    writer.flush().unwrap();
+    assert!(wait_for("\x1b_Ga=d,d=A,q=2\x1b\\", &mut seen), "quitting deletes every picture");
+    let _ = child.kill();
+    let _ = std::fs::remove_file(&del);
+}

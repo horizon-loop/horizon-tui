@@ -5,7 +5,9 @@
 //! attributes, so nothing drawn is something a terminal cannot show.
 
 pub mod caps;
+pub mod chrome;
 pub mod color;
+pub mod kitty;
 pub mod markdown;
 pub mod screen;
 pub mod text;

@@ -3,6 +3,7 @@
 //! terminal.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use horizon_a2ui_core::eval::{Effect, Scope};
@@ -10,7 +11,9 @@ use horizon_a2ui_core::message::RendererMessage;
 use horizon_a2ui_core::processor::MessageProcessor;
 use horizon_a2ui_core::serde_json::{self, Map, Value, json};
 use horizon_tui::caps::Graphics;
+use horizon_tui::chrome::{self, Shape};
 use horizon_tui::color::{Depth, Rgb, Scheme};
+use horizon_tui::kitty::Picture;
 use horizon_tui::markdown::Mark;
 use horizon_tui::screen::{Attrs, Bg, Screen, width};
 use horizon_tui::theme::Tok;
@@ -97,6 +100,10 @@ pub struct App {
     pub out: Vec<String>,
     /// Escape sequences for the terminal (notifications, clipboard, the bell with `--bell`).
     pub tty: Vec<String>,
+    /// The rich mode: the last frame's chrome pictures, one per card, for the kitty writer.
+    pub pictures: Vec<Picture>,
+    /// Each card's last PNG and its fingerprint, so an unchanged card is not drawn again.
+    pngs: HashMap<String, (u64, Rc<Vec<u8>>)>,
     pub quit: bool,
     pub w: i32,
     pub h: i32,
@@ -139,6 +146,8 @@ impl App {
             pending_focus: None,
             out: Vec::new(),
             tty: Vec::new(),
+            pictures: Vec::new(),
+            pngs: HashMap::new(),
             quit: false,
             w,
             h,
@@ -1169,6 +1178,7 @@ impl App {
         let mut s = Screen::new(self.w, 1200, self.look.scheme, self.look.depth, self.look.base);
         s.round = self.look.round;
         s.nerd = self.look.nerd;
+        s.rich = matches!(self.opts.graphics, Graphics::Kitty { .. });
         let no_marks = HashMap::new();
         let marks = self.marks.get(sid).unwrap_or(&no_marks);
         let folded = self.folded.contains(sid) && !self.unfolded.contains(sid);
@@ -1312,6 +1322,36 @@ impl App {
         self.frame_once()
     }
 
+    /// The rich mode: a card's chrome as a picture `cols` x `rows` cells, shown at `row` from its row `src_row`
+    /// for `shown` rows (0: scrolled out). The PNG is drawn again only when the chrome changed.
+    #[allow(clippy::too_many_arguments)]
+    fn picture(
+        &mut self,
+        key: &str,
+        shapes: &[Shape],
+        cols: i32,
+        rows: i32,
+        row: i32,
+        src_row: i32,
+        shown: i32,
+    ) -> Option<Picture> {
+        let Graphics::Kitty { cell_px } = self.opts.graphics else { return None };
+        if shapes.is_empty() {
+            self.pngs.remove(key);
+            return None;
+        }
+        let hash = chrome::fingerprint(shapes, cols, rows, cell_px);
+        let png = match self.pngs.get(key) {
+            Some((h, png)) if *h == hash => png.clone(),
+            _ => {
+                let png = Rc::new(chrome::png(shapes, cols, rows, cell_px)?);
+                self.pngs.insert(key.to_owned(), (hash, png.clone()));
+                png
+            }
+        };
+        Some(Picture { key: key.to_owned(), hash, png, col: 0, row, src_row, cols, rows: shown.max(0), cell: cell_px })
+    }
+
     fn frame_once(&mut self) -> Screen {
         let (w, h) = (self.w.max(20), self.h.max(6));
         let mx = if w >= 70 { 2 } else { 1 };
@@ -1333,7 +1373,7 @@ impl App {
         let mut pin_h = 0;
         for sid in &pinned {
             if let Some((s, sh, f, a)) = self.draw_surface(sid, mx, cw) {
-                pins.push((s, sh, f, a));
+                pins.push((sid.clone(), s, sh, f, a));
                 pin_h += sh + 1;
             }
         }
@@ -1372,9 +1412,15 @@ impl App {
         screen.nerd = self.look.nerd;
         let mut focusables = Vec::new();
         let mut askables = Vec::new();
-        for (s, sh, top, f, a) in parts {
+        let mut pictures = Vec::new();
+        for ((mut s, sh, top, f, a), (sid, _)) in parts.into_iter().zip(&tops) {
             let from = (self.scroll - top).max(0);
             let at = top - self.scroll;
+            let shown = if at + sh > 0 && at < view_h { (sh - from).min(view_h - at.max(0)) } else { 0 };
+            let shapes = std::mem::take(&mut s.chrome);
+            if let Some(p) = self.picture(sid, &shapes, w, sh, at.max(0), from, shown) {
+                pictures.push(p);
+            }
             if at + sh > 0 && at < view_h {
                 let mut clip = s;
                 clip.h = (from + (view_h - at.max(0))).min(clip.h);
@@ -1397,8 +1443,12 @@ impl App {
             widgets::scrollbar(&mut screen, w - 1, 0, view_h, start, size);
         }
         let mut py = view_h;
-        for (s, sh, f, a) in pins {
+        for (sid, mut s, sh, f, a) in pins {
             screen.fill(0, py, w, sh + 1, None);
+            let shapes = std::mem::take(&mut s.chrome);
+            if let Some(p) = self.picture(&format!("pin:{sid}"), &shapes, w, sh, py + 1, 0, sh) {
+                pictures.push(p);
+            }
             let mut clip = s;
             clip.h = sh;
             clip.cells.truncate((clip.w * clip.h) as usize);
@@ -1428,7 +1478,10 @@ impl App {
                     if let Some(i) = (yy * w + xx).try_into().ok().filter(|i: &usize| *i < screen.cells.len()) {
                         let cell = &mut screen.cells[i];
                         match tint {
-                            Some(t) => cell.bg = Some(t),
+                            Some(t) => {
+                                cell.bg = Some(t);
+                                cell.pix = false;
+                            }
                             None => cell.attrs = cell.attrs.with(Attrs::REVERSE),
                         }
                     }
@@ -1476,6 +1529,7 @@ impl App {
         }
         self.focusables = focusables;
         self.askables = askables;
+        self.pictures = pictures;
         screen
     }
 }

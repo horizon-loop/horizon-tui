@@ -49,10 +49,13 @@ pub struct Cell {
     pub attrs: Attrs,
     /// The right half of a wide character drawn in the cell before; it is written as part of that character.
     pub cont: bool,
+    /// The rich mode: `bg` is painted by the chrome picture under the cell, so the cell is written with the
+    /// terminal's default background (`bg` still gives the colour text on it is mixed over).
+    pub pix: bool,
 }
 
 impl Cell {
-    pub const BLANK: Cell = Cell { ch: ' ', fg: None, bg: None, attrs: Attrs::NONE, cont: false };
+    pub const BLANK: Cell = Cell { ch: ' ', fg: None, bg: None, attrs: Attrs::NONE, cont: false, pix: false };
 }
 
 /// Where a background comes from in [`Screen::put`]: kept from the cell, or set.
@@ -85,6 +88,9 @@ pub struct Screen {
     pub round: bool,
     /// Icons: Material Design glyphs from Symbols Nerd Font when true, Unicode otherwise (`widgets::nf`).
     pub nerd: bool,
+    /// The rich mode: widgets record their chrome in `chrome` as pixels instead of drawing it in cells.
+    pub rich: bool,
+    pub chrome: Vec<crate::chrome::Shape>,
     pub cells: Vec<Cell>,
     pub regions: Vec<Region>,
 }
@@ -100,6 +106,8 @@ impl Screen {
             base,
             round: true,
             nerd: false,
+            rich: false,
+            chrome: Vec::new(),
             cells: vec![Cell::BLANK; (w * h) as usize],
             regions: Vec::new(),
         }
@@ -202,6 +210,7 @@ impl Screen {
                     cell.fg = fg;
                     if let Bg::Set(b) = bg {
                         cell.bg = b;
+                        cell.pix = false;
                     }
                     cell.attrs = attrs;
                 }
@@ -222,6 +231,18 @@ impl Screen {
             for xx in x..x + w {
                 if let Some(i) = self.idx(xx, yy) {
                     self.cells[i] = Cell { bg, ..Cell::BLANK };
+                }
+            }
+        }
+    }
+
+    /// The rich mode: cells over chrome `bg` drawn as pixels. They take `bg` as their background for what is mixed
+    /// over them, and are written with the terminal's default background so the picture shows.
+    pub fn mark(&mut self, x: i32, y: i32, w: i32, h: i32, bg: Option<Color>) {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                if let Some(i) = self.idx(xx, yy) {
+                    self.cells[i] = Cell { bg, pix: true, ..Cell::BLANK };
                 }
             }
         }

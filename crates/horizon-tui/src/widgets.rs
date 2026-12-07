@@ -4,6 +4,7 @@
 //!
 //! Every function draws at a position and returns the columns or rows it took; `dry` variants only measure.
 
+use crate::chrome::Shape;
 use crate::color::{Color, Rgb, Scheme};
 use crate::screen::{Attrs, Bg, Screen, width};
 use crate::text::{Run, line_text, md_runs, wrap_plain, wrap_runs};
@@ -182,6 +183,14 @@ pub const UPLOAD: (&str, &str) = ("\u{F0552}", "↑");
 /// A file chip's mark, the web's git-commit icon, under `Screen::nerd`; else ⌸.
 pub const COMMIT: (&str, &str) = ("\u{F0718}", "⌸");
 
+/// A colour as pixels take it (ANSI colours have none: 16-colour panes draw no chrome).
+fn rgb(c: Option<Color>) -> Option<Rgb> {
+    match c {
+        Some(Color::Rgb(c)) => Some(c),
+        _ => None,
+    }
+}
+
 /// Two colours a reader can't tell apart (OKLab distance under 0.02).
 fn near(a: Rgb, b: Rgb) -> bool {
     let ([l, a1, b1], [l2, a2, b2]) = (crate::color::oklab(a), crate::color::oklab(b));
@@ -205,6 +214,25 @@ pub fn card_frame(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&
         if near(s.base, Tok::Canvas.value(Scheme::Light).rgb) { Tok::Surface } else { Tok::Canvas }
     };
     let fill = s.tok(tok, under);
+    if s.rich {
+        // pixels: the fill with the web's 14 px corners and its 1 px line, half a row in from the rows the notches
+        // take in cells
+        let line = s.tok(if dark(s) { Tok::LineSoft } else { Tok::Line }, fill);
+        s.chrome.push(Shape::Rect {
+            x: x as f32,
+            y: y as f32 + 0.5,
+            w: w as f32,
+            h: (h + 1) as f32,
+            r: 14.0,
+            fill: rgb(fill),
+            line: rgb(line),
+        });
+        s.mark(x, y, w, h + 2, fill);
+        if let Some(n) = name {
+            s.region(n, x, y, w, h + 2);
+        }
+        return;
+    }
     let mid = (w - 2).max(0) as usize;
     s.put(x, y, &format!("▗{}▖", "▄".repeat(mid)), fill, Bg::Set(under), Attrs::NONE);
     s.fill(x, y + 1, w, h, fill);

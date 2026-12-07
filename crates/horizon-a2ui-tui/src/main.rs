@@ -248,6 +248,7 @@ fn run(f: &Flags, caps: &Caps, graphics: Graphics) -> std::io::Result<()> {
     let mut eof = false;
     let screen = app.frame();
     tty.draw(&screen, caps.depth, caps.ascii)?;
+    tty.pictures(&app.pictures)?;
     while let Ok(first) = rx.recv() {
         let mut next = Some(first);
         while let Some(m) = next {
@@ -257,7 +258,10 @@ fn run(f: &Flags, caps: &Caps, graphics: Graphics) -> std::io::Result<()> {
                 Msg::Ev(Event::Key(k)) => app.key(k),
                 Msg::Ev(Event::Mouse(m)) => app.mouse(m),
                 Msg::Ev(Event::Paste(p)) => app.paste(&p),
-                Msg::Ev(Event::Resize(w, h)) => app.resize(w as i32, h as i32),
+                Msg::Ev(Event::Resize(w, h)) => {
+                    tty.resized();
+                    app.resize(w as i32, h as i32)
+                }
                 Msg::Ev(_) => {}
             }
             next = rx.try_recv().ok();
@@ -280,6 +284,7 @@ fn run(f: &Flags, caps: &Caps, graphics: Graphics) -> std::io::Result<()> {
         }
         let screen = app.frame();
         tty.draw(&screen, caps.depth, caps.ascii)?;
+        tty.pictures(&app.pictures)?;
     }
     Ok(())
 }
