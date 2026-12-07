@@ -35,6 +35,8 @@ Options:
   --probe                         print what the terminal supports as JSON and exit
   --probe-mouse                   measure which pointer modifiers and pointer shapes reach the app here:
                                   follow the steps on screen, then a JSON summary goes to stdout
+  --probe-graphics                draw a test picture with kitty graphics, iTerm2 inline images and sixel
+                                  in turn, ask whether each shows, and print a JSON summary
   -h, --help                      this help
   -V, --version                   the version
 ";
@@ -43,6 +45,7 @@ struct Flags {
     opts: Options,
     probe: bool,
     probe_mouse: bool,
+    probe_graphics: bool,
     data_changes: bool,
     asks: bool,
     bell: bool,
@@ -53,6 +56,7 @@ fn flags() -> Result<Flags, String> {
         opts: Options::default(),
         probe: false,
         probe_mouse: false,
+        probe_graphics: false,
         data_changes: false,
         asks: false,
         bell: false,
@@ -100,6 +104,7 @@ fn flags() -> Result<Flags, String> {
             "--ascii" => f.opts.ascii = true,
             "--probe" => f.probe = true,
             "--probe-mouse" => f.probe_mouse = true,
+            "--probe-graphics" => f.probe_graphics = true,
             "--data-changes" => f.data_changes = true,
             "--asks" => f.asks = true,
             "--bell" => f.bell = true,
@@ -131,8 +136,9 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if f.probe_mouse {
-        match horizon_a2ui_tui::probe::mouse() {
+    if f.probe_mouse || f.probe_graphics {
+        let run = if f.probe_mouse { horizon_a2ui_tui::probe::mouse } else { horizon_a2ui_tui::graphics::interactive };
+        match run() {
             Ok(json) => println!("{json}"),
             Err(e) => {
                 eprintln!("horizon-a2ui-tui: {e}");
@@ -146,7 +152,11 @@ fn main() {
     let osc11 = if f.opts.theme.is_some() && f.opts.color.is_some() { None } else { Caps::query_background() };
     let caps = Caps::decide(&env, &f.opts, osc11);
     if f.probe {
-        println!("{}", caps.to_json(&env));
+        // and the pixel graphics the pane answers for: kitty, iTerm2, sixel, the cell size (600 ms at most)
+        let g = horizon_a2ui_tui::graphics::query(std::time::Duration::from_millis(600))
+            .map_or("null".into(), |a| a.to_json());
+        let json = caps.to_json(&env);
+        println!("{},\"graphics\":{g}}}", json.trim_end().trim_end_matches('}'));
         return;
     }
     let code = match run(&f, &caps) {

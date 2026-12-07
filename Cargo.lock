@@ -260,8 +260,8 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "horizon-a2ui-core"
-version = "0.4.4"
-source = "git+https://github.com/horizon-loop/horizon-gpui?tag=v0.4.4#cea866eaa06c5bc3b0ac6af2ab8e22d3afe28dd1"
+version = "0.4.5"
+source = "git+https://github.com/horizon-loop/horizon-gpui?tag=v0.4.5#06c108b815ec65bb9ff1968b796849b549dde112"
 dependencies = [
  "objc2-foundation",
  "serde_json",

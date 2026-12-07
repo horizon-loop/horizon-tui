@@ -1,14 +1,7 @@
 //! Tell me more's own text (Question `moreText`, `morePlaceholder`): picking Tell me more opens a field under its
 //! row, typing writes `moreText`, and the send key reads Ask. Without the props a Question behaves as before.
-//!
-//! The props arrive in HorizonUI's catalog 0.4.13. Until horizon-a2ui-core vendors that catalog, these tests add the
-//! two props to the vendored catalog's Question, as the new catalog declares them.
-
-use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use horizon_a2ui_core::processor::MessageProcessor;
-use horizon_a2ui_core::{Catalog, ValidationConfig};
 use horizon_a2ui_tui::app::{App, Look, Opts};
 use horizon_tui::color::{Depth, Scheme};
 use horizon_tui::theme::Tok;
@@ -16,33 +9,10 @@ use serde_json::{Value, json};
 
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
-/// The HorizonUI catalog with Question's `moreText` (like `otherText`) and `morePlaceholder` (a string).
-fn catalog_with_more() -> Arc<Catalog> {
-    let mut doc = Catalog::horizon().document.clone();
-    fn add(v: &mut Value) -> bool {
-        if let Some(props) = v.get_mut("properties").and_then(Value::as_object_mut)
-            && let Some(other) = props.get("otherText").cloned()
-        {
-            props.insert("moreText".into(), other);
-            props.insert("morePlaceholder".into(), json!({"type": "string"}));
-            return true;
-        }
-        match v {
-            Value::Object(o) => o.values_mut().any(add),
-            Value::Array(a) => a.iter_mut().any(add),
-            _ => false,
-        }
-    }
-    assert!(add(&mut doc["components"]["Question"]), "Question declares otherText");
-    Arc::new(Catalog::from_json(&doc).unwrap())
-}
-
 fn app(w: i32, with_more: bool, data: Value) -> App {
     let look =
         Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: false };
     let mut a = App::new(w, 40, look, Opts { data_changes: true, ..Opts::default() });
-    a.processor =
-        MessageProcessor::new([Catalog::basic(), catalog_with_more()]).with_validation(ValidationConfig::STRICT);
     let mut q = json!({
         "id": "root", "component": "Question", "title": "Where should notes live?",
         "options": [{"id": "sqlite", "label": "SQLite", "recommended": true}, {"id": "json", "label": "JSON files"}],
@@ -142,4 +112,19 @@ fn without_more_text_tell_me_more_answers_as_before() {
     assert_eq!(o[0]["dataModelChanged"]["value"], json!(["more"]));
     assert_eq!(o[1]["action"]["name"], "feed.answer", "Enter on Tell me more answers at once: {o:?}");
     assert!(!a.frame().plain().contains("What should omp explain?"));
+}
+
+#[test]
+fn the_default_placeholder_is_the_react_renderers() {
+    let mut a = app(100, true, json!({"a": {"value": ["more"], "other": "", "more": ""}}));
+    a.line(
+        &json!({"version": "1.0", "updateComponents": {"surfaceId": "c-more", "components": [{
+            "id": "root", "component": "Question", "title": "Where should notes live?",
+            "options": [{"id": "sqlite", "label": "SQLite"}], "allowMore": true,
+            "value": {"@path": "/a/value"}, "moreText": {"@path": "/a/more"}
+        }]}})
+        .to_string(),
+    );
+    assert!(out(&mut a).is_empty());
+    assert!(a.frame().plain().contains("What should the agent explain?"));
 }

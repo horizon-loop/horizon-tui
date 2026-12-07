@@ -4,5 +4,6 @@ pub mod a2ui;
 pub mod app;
 pub mod control;
 pub mod files;
+pub mod graphics;
 pub mod io;
 pub mod probe;

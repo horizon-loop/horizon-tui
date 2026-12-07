@@ -774,7 +774,7 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         other_text: el.str("otherText").to_owned(),
         more_text,
         more_placeholder: match el.str("morePlaceholder") {
-            "" => "What do you want to know?".to_owned(),
+            "" => "What should the agent explain?".to_owned(),
             p => p.to_owned(),
         },
         multiple: el.flag("multiple"),
