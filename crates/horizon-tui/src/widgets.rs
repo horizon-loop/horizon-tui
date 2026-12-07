@@ -149,7 +149,7 @@ pub fn nf<'a>(s: &Screen, g: &'a str) -> &'a str {
     }
     match g {
         "◉" => "\u{F043E}",
-        "○" => "\u{F043D}",
+        "○" => "\u{F012F}",
         "✓" => "\u{F012C}",
         "◶" => "\u{F0150}",
         "⊘" => "\u{F073A}",
@@ -1280,15 +1280,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     s.put(x, ry, l, ring, Bg::Keep, Attrs::NONE);
                     s.put(x + w - 1, ry, r, ring, Bg::Keep, Attrs::NONE);
                 }
-                let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
-                s.put(
-                    x + 2,
-                    ry,
-                    nf(s, if on { "◉" } else { "○" }),
-                    c,
-                    Bg::Keep,
-                    if on { Attrs::BOLD } else { Attrs::NONE },
-                );
+                let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
+                s.put(x + 2, ry, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
                 // what stays free on the right: ▾, "Your pick" on the open pick, and `reserve` (an ask marker)
                 let right = x + w - 4 - if is_open && on { 11 } else { 0 } - o.reserve;
                 let room = right - 1 - (x + 4);
@@ -1361,15 +1354,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             }
             (QRow::Other, _) => {
                 let on = picked("other");
-                let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
-                s.put(
-                    x + 2,
-                    ry,
-                    nf(s, if on { "◉" } else { "○" }),
-                    c,
-                    Bg::Keep,
-                    if on { Attrs::BOLD } else { Attrs::NONE },
-                );
+                let c = s.fgc(if on { Tok::Fg } else { Tok::LineStrong }, None);
+                s.put(x + 2, ry, nf(s, if on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
                 let c = s.fgc(Tok::Fg, None);
                 s.put(x + 4, ry, "Other", c, Bg::Keep, Attrs::BOLD);
                 let f = FieldView {
@@ -1397,15 +1383,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         s.put(x + w - 2, ry, r, line, Bg::Keep, Attrs::NONE);
         s.put(x + 2, ry - 1, &"▁".repeat(n), line, Bg::Keep, Attrs::NONE);
         s.put(x + 2, ry + 1, &"▔".repeat(n), line, Bg::Keep, Attrs::NONE);
-        let c = s.fgc(if more_on { Tok::Ink } else { Tok::FgSubtle }, None);
-        s.put(
-            x + 3,
-            ry,
-            nf(s, if more_on { "◉" } else { "○" }),
-            c,
-            Bg::Keep,
-            if more_on { Attrs::BOLD } else { Attrs::NONE },
-        );
+        let c = s.fgc(if more_on { Tok::Fg } else { Tok::LineStrong }, None);
+        s.put(x + 3, ry, nf(s, if more_on { "◉" } else { "○" }), c, Bg::Keep, Attrs::NONE);
         let c = s.fgc(Tok::FgMuted, None);
         s.put(x + 5, ry, nf(s, "⋯"), c, Bg::Keep, Attrs::NONE);
         let c = s.fgc(Tok::Fg, None);

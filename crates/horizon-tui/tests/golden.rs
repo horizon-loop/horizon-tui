@@ -408,18 +408,18 @@ fn states(scheme: Scheme, depth: Depth) -> Screen {
         s.fill(ox + 1, oy + 1, ow - 2, 1, c);
     }
     side_focus(&mut s, ox, oy + 1, ow);
-    put(&mut s, ox + 2, oy + 1, "○", Tok::FgSubtle, Attrs::NONE);
+    put(&mut s, ox + 2, oy + 1, "○", Tok::LineStrong, Attrs::NONE);
     let cx = ox + 4 + put(&mut s, ox + 4, oy + 1, "Backoff, 3 tries", Tok::Fg, Attrs::BOLD) + 2;
     grad(&mut s, cx, oy + 1, "✶ Recommended", Attrs::NONE);
     put(&mut s, ox + ow - 4, oy + 1, "▾", Tok::FgSubtle, Attrs::NONE);
-    put(&mut s, ox + 2, oy + 2, "○", Tok::FgSubtle, Attrs::NONE);
+    put(&mut s, ox + 2, oy + 2, "○", Tok::LineStrong, Attrs::NONE);
     put(&mut s, ox + 4, oy + 2, "Fixed 1 s, 5 tries", Tok::Fg, Attrs::BOLD);
     put(&mut s, ox + 24, oy + 2, "Up to 5 s before the error shows.", Tok::FgMuted, Attrs::NONE);
     if s.depth != Depth::Ansi16 {
         let c = s.mix(s.tok(Tok::Accent, surf), surf, 0.07);
         s.fill(ox + 1, oy + 3, ow - 2, 3, c);
     }
-    put(&mut s, ox + 2, oy + 4, "◉", Tok::Ink, Attrs::BOLD);
+    put(&mut s, ox + 2, oy + 4, "◉", Tok::Fg, Attrs::NONE);
     put(&mut s, ox + 4, oy + 4, "Other", Tok::Fg, Attrs::BOLD);
     let f = FieldView {
         value: "Backoff, but 2 tries: checkout gives up",
@@ -517,7 +517,7 @@ fn ask_option(scheme: Scheme, depth: Depth) -> Screen {
         s.fill(o.x, o.y, o.w, 1, c);
     }
     side_focus(&mut s, o.x - 1, o.y, o.w + 2);
-    put(&mut s, o.x + 1, o.y, "○", Tok::FgSubtle, Attrs::NONE);
+    put(&mut s, o.x + 1, o.y, "○", Tok::LineStrong, Attrs::NONE);
     put(&mut s, o.x + 3, o.y, "Fixed 1 s, 5 tries", Tok::Fg, Attrs::BOLD);
     put(&mut s, o.x + 23, o.y, "Up to 5 s before the error shows.", Tok::FgMuted, Attrs::NONE);
     let b = s.region_of("option-backoff").unwrap().clone();
