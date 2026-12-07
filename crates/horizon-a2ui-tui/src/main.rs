@@ -25,7 +25,8 @@ Usage: <host> | horizon-a2ui-tui [options]
 Options:
   --color auto|truecolor|256|16   colour depth (default: detected)
   --theme auto|dark|light         scheme (default: the terminal's background, asked with OSC 11)
-  --caps auto|round|half          pill ends: Powerline round caps or half blocks (default: by terminal)
+  --caps auto|round|half          pill ends: Powerline round caps or half blocks (default: by terminal;
+                                  round in kitty, WezTerm, Ghostty, Rex and Herdr panes)
   --mouse on|off                  pointer input (default: on)
   --ascii                         no Unicode beyond ASCII where it can be avoided
   --data-changes                  also write dataModelChanged per edit and close on quit (bluedoc)

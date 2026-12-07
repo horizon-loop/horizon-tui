@@ -15,6 +15,7 @@ fn env(vars: Vars) -> Env {
             "COLORFGBG" => e.colorfgbg = v,
             "NO_COLOR" => e.no_color = true,
             "KITTY_WINDOW_ID" => e.kitty_window_id = true,
+            "HERDR_PANE_ID" => e.herdr = true,
             "LANG" => e.locale = v,
             _ => panic!("unknown variable {k}"),
         }
@@ -125,8 +126,18 @@ fn round_caps_where_the_terminal_draws_them() {
         (&[("TERM", "wezterm")], true, Source::Env),
         (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal")], false, Source::Default),
         (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "iTerm.app")], false, Source::Default),
-        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Rex")], false, Source::Default),
+        // Rex sets TERM_PROGRAM=rex and draws with Ghostty's renderer
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "rex"), ("COLORTERM", "truecolor")], true, Source::Env),
+        // a Herdr pane: round whatever the inherited TERM_PROGRAM says (Herdr draws them itself)
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("HERDR_PANE_ID", "w1:p2")], true, Source::Env),
+        (
+            &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal"), ("HERDR_PANE_ID", "w1:p2")],
+            true,
+            Source::Env,
+        ),
+        (&[("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1:p2")], true, Source::Env),
         (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Herdr")], false, Source::Default),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "tmux")], false, Source::Default),
         (&[], false, Source::Default),
     ];
     for (vars, round, source) in cases {
@@ -145,6 +156,10 @@ fn caps_flag_wins() {
     let opts = Options { round_caps: Some(true), ..Options::default() };
     let c = Caps::decide(&apple, &opts, None);
     assert_eq!((c.round_caps, c.round_source), (true, Source::Flag));
+    let herdr = env(&[("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1:p2")]);
+    let opts = Options { round_caps: Some(false), ..Options::default() };
+    let c = Caps::decide(&herdr, &opts, None);
+    assert_eq!((c.round_caps, c.round_source), (false, Source::Flag), "--caps half beats Herdr's rule");
 }
 
 #[test]
@@ -200,6 +215,7 @@ fn probe_json_reports_decisions_and_raw_env() {
             "mouse": true,
             "utf8": true,
             "ascii": false,
+            "herdr": false,
             "term": "xterm-kitty",
             "termProgram": null,
             "colorterm": "truecolor",

@@ -17,6 +17,8 @@ pub struct Env {
     pub no_color: bool,
     /// `KITTY_WINDOW_ID` is set.
     pub kitty_window_id: bool,
+    /// Inside a Herdr pane (`HERDR_PANE_ID` is set, or `HERDR_ENV=1`).
+    pub herdr: bool,
     /// The first set of `LC_ALL`, `LC_CTYPE`, `LANG`.
     pub locale: Option<String>,
 }
@@ -31,6 +33,7 @@ impl Env {
             colorfgbg: var("COLORFGBG"),
             no_color: var("NO_COLOR").is_some(),
             kitty_window_id: var("KITTY_WINDOW_ID").is_some(),
+            herdr: var("HERDR_PANE_ID").is_some() || var("HERDR_ENV").as_deref() == Some("1"),
             locale: var("LC_ALL").or_else(|| var("LC_CTYPE")).or_else(|| var("LANG")),
         }
     }
@@ -105,8 +108,9 @@ pub struct Caps {
 
 /// Terminals that draw 24-bit colour without saying so in `COLORTERM`.
 const TRUECOLOR_PROGRAMS: [&str; 4] = ["iTerm.app", "WezTerm", "ghostty", "vscode"];
-/// Terminals whose fonts draw the round cap glyphs (U+E0B4, U+E0B6) themselves.
-const ROUND_PROGRAMS: [&str; 2] = ["WezTerm", "ghostty"];
+/// Terminals that draw the round cap glyphs (U+E0B4-U+E0B7) themselves. Rex renders with Ghostty's renderer and
+/// bundles Symbols Nerd Font.
+const ROUND_PROGRAMS: [&str; 3] = ["WezTerm", "ghostty", "rex"];
 const KNOWN_TERMS: [&str; 3] = ["xterm-kitty", "xterm-ghostty", "wezterm"];
 
 /// How long `query_background` waits for the terminal's answer.
@@ -132,6 +136,10 @@ impl Caps {
 
         let (round_caps, round_source) = match opts.round_caps {
             Some(r) => (r, Source::Flag),
+            // A Herdr pane keeps the TERM_PROGRAM of wherever its session started, not of the client drawing it now.
+            // Herdr's app draws Powerline glyphs itself (it bundles Symbols Nerd Font), so its panes get round caps
+            // whatever the inherited variables say; `--caps half` covers attaching from a terminal that lacks them.
+            None if env.herdr => (true, Source::Env),
             None if env.term_program_is(&ROUND_PROGRAMS) || env.term_is(&KNOWN_TERMS) || env.kitty_window_id => {
                 (true, Source::Env)
             }
@@ -187,7 +195,7 @@ impl Caps {
         format!(
             "{{\"depth\":\"{depth}\",\"scheme\":\"{scheme}\",\"background\":\"{}\",\"backgroundReported\":{},\
              \"backgroundSource\":\"{}\",\"roundCaps\":{},\"roundSource\":\"{}\",\"mouse\":{},\"utf8\":{},\
-             \"ascii\":{},\"term\":{},\"termProgram\":{},\"colorterm\":{}}}",
+             \"ascii\":{},\"herdr\":{},\"term\":{},\"termProgram\":{},\"colorterm\":{}}}",
             self.background.hex(),
             reported.as_deref().unwrap_or("null"),
             self.background_source.name(),
@@ -196,6 +204,7 @@ impl Caps {
             self.mouse,
             self.utf8,
             self.ascii,
+            env.herdr,
             opt(&env.term).as_deref().unwrap_or("null"),
             opt(&env.term_program).as_deref().unwrap_or("null"),
             opt(&env.colorterm).as_deref().unwrap_or("null"),
