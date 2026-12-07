@@ -9,10 +9,14 @@ use serde_json::{Value, json};
 
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
-fn app(h: i32) -> App {
+fn app_with(h: i32, opts: Opts) -> App {
     let look =
         Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: true };
-    App::new(100, h, look, Opts { data_changes: true, ..Opts::default() })
+    App::new(100, h, look, opts)
+}
+
+fn app(h: i32) -> App {
+    app_with(h, Opts { data_changes: true, ..Opts::default() })
 }
 
 fn fixture(a: &mut App, name: &str) {
@@ -110,10 +114,15 @@ fn status_notify_and_copy() {
     assert!(a.frame().plain().contains("omp is working"));
     ctl(&mut a, json!({"version": "1.0", "notify": {"title": "bluedoc", "body": "1 new card"}}));
     ctl(&mut a, json!({"version": "1.0", "copy": {"text": "hi"}}));
-    assert_eq!(
-        a.tty,
-        vec!["\x07", "\x1b]9;1 new card\x07", "\x1b]777;notify;bluedoc;1 new card\x07", "\x1b]52;c;aGk=\x07"]
-    );
+    // no bell unless the host asked for it
+    assert_eq!(a.tty, vec!["\x1b]9;1 new card\x07", "\x1b]777;notify;bluedoc;1 new card\x07", "\x1b]52;c;aGk=\x07"]);
+}
+
+#[test]
+fn bell_only_with_the_flag() {
+    let mut a = app_with(30, Opts { bell: true, ..Opts::default() });
+    ctl(&mut a, json!({"version": "1.0", "notify": {"title": "bluedoc", "body": "1 new card"}}));
+    assert_eq!(a.tty, vec!["\x07", "\x1b]9;1 new card\x07", "\x1b]777;notify;bluedoc;1 new card\x07"]);
 }
 
 #[test]

@@ -66,7 +66,7 @@ impl Tty {
         Ok(())
     }
 
-    /// Writes raw sequences (bell, OSC 9/777 notifications, OSC 52 clipboard).
+    /// Writes raw sequences (OSC 9/777 notifications, OSC 52 clipboard, the bell with `--bell`).
     pub fn write_raw(&mut self, seqs: &[String]) -> io::Result<()> {
         let out = self.terminal.backend_mut();
         for s in seqs {

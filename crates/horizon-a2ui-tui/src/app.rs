@@ -38,6 +38,8 @@ pub struct Opts {
     pub asks: bool,
     /// Output lines go to the status line instead of stdout (stdout is the terminal).
     pub stdout_is_tty: bool,
+    /// `--bell`: a `notify` line also rings the terminal bell.
+    pub bell: bool,
 }
 
 /// Key-bar entries: the key and what it does.
@@ -72,7 +74,7 @@ pub struct App {
     pending_focus: Option<(String, Option<String>)>,
     /// Lines for stdout.
     pub out: Vec<String>,
-    /// Escape sequences for the terminal (bell, notifications, clipboard).
+    /// Escape sequences for the terminal (notifications, clipboard, the bell with `--bell`).
     pub tty: Vec<String>,
     pub quit: bool,
     pub w: i32,
@@ -184,7 +186,9 @@ impl App {
                 self.follow_focus = true;
             }
             Control::Notify { title, body } => {
-                self.tty.push("\x07".into());
+                if self.opts.bell {
+                    self.tty.push("\x07".into());
+                }
                 self.tty.push(format!("\x1b]9;{}\x07", clean(&body)));
                 self.tty.push(format!("\x1b]777;notify;{};{}\x07", clean(&title), clean(&body)));
             }

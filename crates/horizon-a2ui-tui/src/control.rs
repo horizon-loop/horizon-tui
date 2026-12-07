@@ -12,7 +12,7 @@ pub enum Control {
         surface: String,
         component: Option<String>,
     },
-    /// A bell and a desktop notification (OSC 9 and 777).
+    /// A desktop notification (OSC 9 and 777), and the bell with `--bell`.
     Notify {
         title: String,
         body: String,

@@ -30,6 +30,7 @@ Options:
   --ascii                         no Unicode beyond ASCII where it can be avoided
   --data-changes                  also write dataModelChanged per edit and close on quit (bluedoc)
   --asks                          point and ask: ? on an element, A for ask mode; writes ask lines
+  --bell                          a notify line also rings the terminal bell (off by default)
   --probe                         print what the terminal supports as JSON and exit
   -h, --help                      this help
   -V, --version                   the version
@@ -40,10 +41,11 @@ struct Flags {
     probe: bool,
     data_changes: bool,
     asks: bool,
+    bell: bool,
 }
 
 fn flags() -> Result<Flags, String> {
-    let mut f = Flags { opts: Options::default(), probe: false, data_changes: false, asks: false };
+    let mut f = Flags { opts: Options::default(), probe: false, data_changes: false, asks: false, bell: false };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let (name, inline) = match a.split_once('=') {
@@ -88,6 +90,7 @@ fn flags() -> Result<Flags, String> {
             "--probe" => f.probe = true,
             "--data-changes" => f.data_changes = true,
             "--asks" => f.asks = true,
+            "--bell" => f.bell = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
                 std::process::exit(0);
@@ -143,7 +146,12 @@ fn run(f: &Flags, caps: &Caps) -> std::io::Result<()> {
         base: caps.background,
         round: caps.round_caps && !caps.ascii,
     };
-    let opts = app::Opts { data_changes: f.data_changes, asks: f.asks, stdout_is_tty: std::io::stdout().is_terminal() };
+    let opts = app::Opts {
+        data_changes: f.data_changes,
+        asks: f.asks,
+        stdout_is_tty: std::io::stdout().is_terminal(),
+        bell: f.bell,
+    };
     let mut app = app::App::new(w, h, look, opts);
 
     let (tx, rx) = mpsc::channel();

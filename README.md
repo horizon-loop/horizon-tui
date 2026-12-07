@@ -30,6 +30,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | `--ascii` | Avoid Unicode beyond ASCII where possible. |
 | `--data-changes` | Also write `dataModelChanged` for each edit, and `close` on quit (bluedoc's extras). |
 | `--asks` | Point and ask: `?` on an element, or `A` for ask mode; writes `ask` lines. |
+| `--bell` | A `notify` line also rings the terminal bell. Off by default. |
 | `--probe` | Print what the terminal supports as JSON, then exit. |
 
 ## The host contract
@@ -41,7 +42,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | Line | Body | Effect |
 | --- | --- | --- |
 | `focus` | `{surfaceId, componentId?}` | Focuses that element and scrolls it into view. |
-| `notify` | `{title, body}` | Rings the bell and posts a notification (OSC 9 and 777). |
+| `notify` | `{title, body}` | Posts a notification (OSC 9 and 777); with `--bell` it also rings the terminal bell. |
 | `status` | `{text}` | Shows one host line above the key bar; empty text clears it. |
 | `fold` | `{surfaceId, folded}` | Folds the card to one row with Show. |
 | `readOnly` | `{surfaceId, readOnly}` | The card takes no input. |
