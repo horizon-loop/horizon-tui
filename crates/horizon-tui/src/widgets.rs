@@ -213,26 +213,19 @@ pub fn card_frame(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&
     } else {
         if near(s.base, Tok::Canvas.value(Scheme::Light).rgb) { Tok::Surface } else { Tok::Canvas }
     };
-    let fill = s.tok(tok, under);
     if s.rich {
-        // pixels: the fill with the web's 14 px corners and its 1 px line, half a row in from the rows the notches
-        // take in cells
+        // pixels, as board f1's rich column: the fill with the web's 14 px corners and its 1 px line, half a row in
+        // from the rows the notches take in cells; in light, the web's own white card with its line
+        let fill = s.tok(if dark(s) { Tok::Surface } else { Tok::Raised }, under);
         let line = s.tok(if dark(s) { Tok::LineSoft } else { Tok::Line }, fill);
-        s.chrome.push(Shape::Rect {
-            x: x as f32,
-            y: y as f32 + 0.5,
-            w: w as f32,
-            h: (h + 1) as f32,
-            r: 14.0,
-            fill: rgb(fill),
-            line: rgb(line),
-        });
+        s.chrome.push(Shape::rect(x as f32, y as f32 + 0.5, w as f32, (h + 1) as f32, 14.0, rgb(fill), rgb(line)));
         s.mark(x, y, w, h + 2, fill);
         if let Some(n) = name {
             s.region(n, x, y, w, h + 2);
         }
         return;
     }
+    let fill = s.tok(tok, under);
     let mid = (w - 2).max(0) as usize;
     s.put(x, y, &format!("▗{}▖", "▄".repeat(mid)), fill, Bg::Set(under), Attrs::NONE);
     s.fill(x, y + 1, w, h, fill);

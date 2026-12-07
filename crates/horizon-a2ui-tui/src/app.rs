@@ -1340,11 +1340,12 @@ impl App {
             self.pngs.remove(key);
             return None;
         }
-        let hash = chrome::fingerprint(shapes, cols, rows, cell_px);
+        let svg = chrome::svg(shapes, cols, rows, cell_px);
+        let hash = chrome::fingerprint(&svg);
         let png = match self.pngs.get(key) {
             Some((h, png)) if *h == hash => png.clone(),
             _ => {
-                let png = Rc::new(chrome::png(shapes, cols, rows, cell_px)?);
+                let png = Rc::new(chrome::png(&svg)?);
                 self.pngs.insert(key.to_owned(), (hash, png.clone()));
                 png
             }

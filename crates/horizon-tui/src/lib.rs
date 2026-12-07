@@ -8,6 +8,7 @@ pub mod caps;
 pub mod chrome;
 pub mod color;
 pub mod kitty;
+pub mod lucide;
 pub mod markdown;
 pub mod screen;
 pub mod text;
