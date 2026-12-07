@@ -739,19 +739,20 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         parts.push("key".into());
     }
     let focus_part = focused.then(|| parts.get(st.cursor.min(parts.len().saturating_sub(1))).cloned()).flatten();
-    let picked = value.iter().filter(|v| v.as_str() != "other" && v.as_str() != "more").count();
+    // the status line as HorizonUI's Question words it
+    let count = value.iter().filter(|v| v.as_str() != "more").count();
     let status_line = if answered {
         "Answered".to_owned()
     } else if sending {
         "Sending…".to_owned()
-    } else if more_open {
-        "Tell me more · not asked yet".to_owned()
-    } else if picked == 0 && value.is_empty() {
+    } else if value.iter().any(|v| v == "more") {
+        "Tell me more · not sent yet".to_owned()
+    } else if count == 0 {
         "Nothing picked yet".to_owned()
-    } else if value.iter().any(|v| options.iter().any(|o| o.recommended && &o.id == v)) && picked == 1 {
-        "Recommended pick · not answered yet".to_owned()
+    } else if el.flag("multiple") {
+        format!("{count} picked")
     } else {
-        format!("{} picked · not answered yet", value.len())
+        format!("{count} picked · not sent yet")
     };
     let q = QuestionView {
         title: el.str("title").to_owned(),

@@ -5,7 +5,7 @@
   │  ◌ Set up the Payco sandbox                                                                 │
   │    omp tests the retry against it once both are done.                                       │
   │                                                           ▁▁▁▁▁▁▁▁                          │
-  │  1. Put PAYCO_SANDBOX_KEY in .env.local              ✓ Done   ◶ Not yet   ⊘ Can't    │
+  │  1. Put PAYCO_SANDBOX_KEY in .env.local              ✓ Done  ◶ Not yet   ⊘ Can't    │
   │                                                           ▔▔▔▔▔▔▔▔                          │
   │  ─────────────────────────────────────────────────────────────────────────────────────────  │
   │                                                                                             │

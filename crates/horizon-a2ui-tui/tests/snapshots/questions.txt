@@ -15,7 +15,7 @@
   │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
   │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
   │                                                                                             │
-  │   Recommended pick · not answered yet                                       Send answer   │
+  │   1 picked · not sent yet                                                   Send answer   │
   │                                                                                             │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
 
@@ -33,7 +33,7 @@
   │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
   │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
   │                                                                                             │
-  │   Recommended pick · not answered yet                                       Send answer   │
+  │   1 picked · not sent yet                                                   Send answer   │
   │                                                                                             │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
 

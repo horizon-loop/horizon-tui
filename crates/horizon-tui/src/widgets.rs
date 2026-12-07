@@ -414,6 +414,9 @@ pub fn segmented(
         (lc, rc) = (" ", " ");
     }
     let mut cx = x;
+    // the focus ring goes on last: its arcs sit in the spaces either side of the segment, which the next segment
+    // (or the track's end) would otherwise paint over
+    let mut ring: Option<(i32, i32)> = None;
     s.put(cx, y, lc, track, Bg::Set(under), Attrs::NONE);
     cx += 1;
     for (i, (label, icon)) in options.iter().enumerate() {
@@ -424,10 +427,18 @@ pub fn segmented(
         cx += 1;
         if on {
             if s.is16() {
-                cx += pill(s, cx, y, &[span(text, None, Attrs::BOLD)], None, foc, true, None, false);
+                let n = pill(s, cx, y, &[span(text, None, Attrs::BOLD)], None, false, true, None, false);
+                if foc {
+                    ring = Some((cx, cx + n - 1));
+                }
+                cx += n;
             } else {
                 let fg = s.tok(Tok::Fg, raised);
-                cx += pill(s, cx, y, &[span(text, fg, Attrs::BOLD)], raised, foc, false, None, false);
+                let n = pill(s, cx, y, &[span(text, fg, Attrs::BOLD)], raised, false, false, None, false);
+                if foc {
+                    ring = Some((cx, cx + n - 1));
+                }
+                cx += n;
             }
         } else {
             let fg = if s.is16() {
@@ -442,7 +453,7 @@ pub fn segmented(
             s.put(cx + 1, y, &text, fg, Bg::Set(track), Attrs::NONE);
             s.put(cx + 1 + tw, y, " ", None, Bg::Set(track), Attrs::NONE);
             if foc {
-                ring_around(s, cx, cx + tw + 1, y);
+                ring = Some((cx, cx + tw + 1));
             }
             cx += tw + 2;
         }
@@ -450,6 +461,9 @@ pub fn segmented(
     s.put(cx, y, " ", None, Bg::Set(track), Attrs::NONE);
     cx += 1;
     s.put(cx, y, rc, track, Bg::Set(under), Attrs::NONE);
+    if let Some((x0, x1)) = ring {
+        ring_around(s, x0, x1, y);
+    }
     cx += 1;
     if let Some(n) = name {
         s.region(n, x, y, cx - x, 1);

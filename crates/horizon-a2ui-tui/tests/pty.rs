@@ -97,7 +97,8 @@ fn draws_on_the_tty_takes_keys_there_and_answers_on_stdout() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed/options.jsonl");
     let mut p = Pane::start("options", &fixture);
     assert!(p.wait_for("\x1b[?1049h"), "the pane takes the alternate screen");
-    assert!(p.wait_for("Recommended"), "the card is drawn on the tty:\n{}", String::from_utf8_lossy(&p.seen));
+    // (Recommended is drawn letter by letter in the gradient, so the needle is plain text)
+    assert!(p.wait_for("Tell me more"), "the card is drawn on the tty:\n{}", String::from_utf8_lossy(&p.seen));
     // Space picks the focused option; q closes
     p.send(b" ");
     let lines = p.quit();
