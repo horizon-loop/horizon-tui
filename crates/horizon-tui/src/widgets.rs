@@ -833,6 +833,8 @@ pub struct FieldView<'a> {
     pub caret: Option<(i32, i32)>,
     /// The first text row shown (a text area scrolled to its caret).
     pub top: i32,
+    /// The rich mode: a one-row field's height in rows where there is room around it (0: one row).
+    pub rich_rows: f32,
 }
 
 /// A field's text wrapped at `w` columns: each line's text and the char offset it starts at. Newlines start new
@@ -927,7 +929,7 @@ pub fn field(s: &mut Screen, x: i32, y: i32, w: i32, f: &FieldView, name: Option
         if s.rich {
             let line = if f.focused { ring } else { s.tok(Tok::LineSoft, fill) };
             if rows == 1 {
-                pill_shape(s, x, fy, w, 1.0, fill, line);
+                pill_shape(s, x, fy, w, if f.rich_rows > 0.0 { f.rich_rows } else { 1.0 }, fill, line);
             } else {
                 block(s, x, fy, w, rows + 2, fill, line, 10.0);
             }
@@ -1525,6 +1527,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     let n = (w - 2).max(0) as usize;
     let group_line = if s.rich { s.tok(Tok::Line, fill) } else { None };
     let tints: Vec<bool> = rows.iter().map(|r| r.3).collect();
+    // the rich mode: each option's extent, hairline to hairline (or the group's edge), for its focus ring and hover
+    let mut extents: Vec<Option<(f32, f32)>> = vec![None; rows.len()];
     if s.rich {
         // HorizonUI's option rows: 12 px above and below each row's text (1.4 rows from its middle to the hairline
         // or the group's edge); the hairlines sit between the two rows that part options
@@ -1559,6 +1563,19 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 _ => {}
             }
         }
+        for (k, r) in rows.iter().enumerate() {
+            if r.0 != QRow::Opt {
+                continue;
+            }
+            let end =
+                (k + 1..rows.len()).find(|&j| matches!(rows[j].0, QRow::Sep | QRow::Opt | QRow::Other | QRow::Gap));
+            let y0 = if starts[k] == first { top } else { starts[k] as f32 - 1.0 };
+            let y1 = match end {
+                Some(j) if rows[j].0 == QRow::Sep => starts[j] as f32 + 1.0,
+                _ => bottom,
+            };
+            extents[k] = Some((y0, y1));
+        }
     } else {
         block(s, x, cy, w, body_h + 2, fill, group_line, 12.0);
     }
@@ -1583,16 +1600,17 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         }
         true
     };
-    let arcs = |s: &mut Screen, yy: i32| {
+    let arcs = |s: &mut Screen, yy: i32, extent: Option<(f32, f32)>| {
         let ring = s.fgc(Tok::FocusRing, None);
         if s.rich {
-            // the focus ring around the row, inside the group
+            // the focus ring around the whole row, hairline to hairline, inside the group
+            let (y0, y1) = extent.unwrap_or((yy as f32 - 0.4, yy as f32 + 1.4));
             if let Some(c) = rgb(ring) {
                 s.chrome.push(Shape::Rect {
                     x: x as f32 + 0.15,
-                    y: yy as f32 - 0.1,
+                    y: y0 + 0.12,
                     w: w as f32 - 0.3,
-                    h: 1.2,
+                    h: y1 - y0 - 0.24,
                     r: 8.0,
                     fill: None,
                     line: Some(c),
@@ -1638,14 +1656,14 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                 if focus == Some(o.id.as_str()) {
                     if !s.is16() && !on {
                         let c = s.tok(Tok::Hover2, fill);
-                        if s.rich {
-                            rect_shape(s, x as f32 + 0.12, ry as f32, w as f32 - 0.24, 1.0, 6.0, c, None);
+                        if let (true, Some((y0, y1))) = (s.rich, extents[k]) {
+                            rect_shape(s, x as f32 + 0.12, y0, w as f32 - 0.24, y1 - y0, 10.0, c, None);
                             s.mark(x, ry, w, 1, c);
                         } else {
                             s.fill(x, ry, w, 1, c);
                         }
                     }
-                    arcs(s, ry);
+                    arcs(s, ry, extents[k]);
                 }
                 radio(s, x + 2, ry, on);
                 // what stays free on the right: the chevron, "Your pick" on the open pick, and `reserve` (an ask
@@ -1725,6 +1743,8 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     placeholder: "Your own answer",
                     focused: focus == Some("other"),
                     cursor: focus == Some("other"),
+                    // HorizonUI's 36 px field, in the room the taller rows leave
+                    rich_rows: 2.0,
                     ..Default::default()
                 };
                 field(s, x + 12, ry, w - 14, &f, Some("other"));
@@ -1759,7 +1779,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         let line = if s.rich { s.tok(Tok::Line, bf) } else { None };
         block(s, x, ry, w, fh + 5, bf, line, 12.0);
         if focus == Some("more") {
-            arcs(s, ry + 1);
+            arcs(s, ry + 1, None);
         }
         more_row(s, ry + 1, true);
         let editing = focus == Some("moretext");
@@ -1771,6 +1791,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             cursor: editing,
             rows,
             top: rows,
+            rich_rows: 2.0,
             ..Default::default()
         };
         field(s, x + 2, ry + 3, w - 4, &f, Some("more-field"));

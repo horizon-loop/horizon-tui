@@ -167,3 +167,30 @@ fn rich_option_rows_are_as_tall_as_horizonuis() {
     assert!(lines.contains(&(a + 2.0)) && lines.contains(&(b + 2.0)), "{lines:?}");
     assert!(lines.iter().all(|y| y.fract() == 0.0), "on row boundaries: {lines:?}");
 }
+
+#[test]
+fn the_focused_option_and_others_field_fill_their_rows() {
+    let opt = |id: &str, label: &str| QOption { id: id.into(), label: label.into(), ..Default::default() };
+    let q = QuestionView {
+        title: "Which retry policy?".into(),
+        options: vec![opt("a", "Backoff"), opt("b", "Fixed")],
+        focus: Some("b".into()),
+        rich: true,
+        ..Default::default()
+    };
+    let mut s = Screen::with_default_base(70, 40, Scheme::Dark, Depth::TrueColor);
+    s.rich = true;
+    question(&mut s, 3, 2, 60, &q);
+    let row_of = |label: &str| s.plain().lines().position(|l| l.contains(label)).unwrap() as f32;
+    let (fixed, other) = (row_of("Fixed"), row_of("Other"));
+    let rects: Vec<(f32, f32, f32)> = s
+        .chrome
+        .iter()
+        .filter_map(|c| if let Shape::Rect { y, h, line_w, .. } = c { Some((*y, *h, *line_w)) } else { None })
+        .collect();
+    // the ring around Fixed: from the hairline above it to the one below (three rows), less its inset
+    let ring = rects.iter().find(|r| r.2 == 2.0).expect("a focus ring");
+    assert!((ring.0 - (fixed - 1.0 + 0.12)).abs() < 1e-4 && (ring.1 - 2.76).abs() < 1e-4, "{ring:?}");
+    // Other's field: two rows tall, centred on its row
+    assert!(rects.iter().any(|r| (r.0 - (other - 0.5)).abs() < 1e-4 && r.1 == 2.0), "{rects:?}");
+}

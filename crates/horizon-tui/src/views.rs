@@ -899,6 +899,8 @@ fn field_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i
         rows,
         caret,
         top,
+        // a TextField's label sits right above it: no room to grow
+        rich_rows: 0.0,
     };
     let h = field(s, x, y, w, &f, None);
     let mut extra = 0;
