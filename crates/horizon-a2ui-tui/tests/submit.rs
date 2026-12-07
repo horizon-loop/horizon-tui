@@ -1,14 +1,7 @@
 //! Question `submitLabel`: the send key's label and the key bar's Enter read it (Send answer without one), and Ask
 //! wins while Tell me more is the pick.
-//!
-//! The prop arrives in HorizonUI's catalog 0.4.14. Until horizon-a2ui-core vendors that catalog, these tests add it
-//! to the vendored catalog's Question, as the new catalog declares it (a DynamicString, like `title`).
-
-use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use horizon_a2ui_core::processor::MessageProcessor;
-use horizon_a2ui_core::{Catalog, ValidationConfig};
 use horizon_a2ui_tui::app::{App, Look, Opts};
 use horizon_tui::color::{Depth, Scheme};
 use horizon_tui::theme::Tok;
@@ -16,32 +9,10 @@ use serde_json::{Value, json};
 
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
-fn catalog_with_submit_label() -> Arc<Catalog> {
-    let mut doc = Catalog::horizon().document.clone();
-    fn add(v: &mut Value) -> bool {
-        if let Some(props) = v.get_mut("properties").and_then(Value::as_object_mut)
-            && let Some(title) = props.get("title").cloned()
-            && props.contains_key("otherText")
-        {
-            props.insert("submitLabel".into(), title);
-            return true;
-        }
-        match v {
-            Value::Object(o) => o.values_mut().any(add),
-            Value::Array(a) => a.iter_mut().any(add),
-            _ => false,
-        }
-    }
-    assert!(add(&mut doc["components"]["Question"]), "Question declares title and otherText");
-    Arc::new(Catalog::from_json(&doc).unwrap())
-}
-
 fn app(w: i32, label: Option<Value>, data: Value) -> App {
     let look =
         Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: false };
     let mut a = App::new(w, 30, look, Opts { data_changes: true, ..Opts::default() });
-    a.processor = MessageProcessor::new([Catalog::basic(), catalog_with_submit_label()])
-        .with_validation(ValidationConfig::STRICT);
     let mut q = json!({
         "id": "root", "component": "Question", "title": "Where should notes live?",
         "options": [{"id": "sqlite", "label": "SQLite", "recommended": true}, {"id": "json", "label": "JSON files"}],

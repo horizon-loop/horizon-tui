@@ -15,7 +15,7 @@ fn env(vars: Vars) -> Env {
             "COLORFGBG" => e.colorfgbg = v,
             "NO_COLOR" => e.no_color = true,
             "KITTY_WINDOW_ID" => e.kitty_window_id = true,
-            "HERDR_PANE_ID" => e.herdr = true,
+            "HERDR_PANE_ID" | "HC_TERMINAL_ID" => e.herdr = true,
             "LANG" => e.locale = v,
             _ => panic!("unknown variable {k}"),
         }
@@ -136,6 +136,13 @@ fn round_caps_where_the_terminal_draws_them() {
             Source::Env,
         ),
         (&[("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1:p2")], true, Source::Env),
+        // a Herdr.app pane: a herdr-core terminal, TERM_PROGRAM=ghostty inherited, HC_TERMINAL_ID set
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "t12")], true, Source::Env),
+        (
+            &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal"), ("HC_TERMINAL_ID", "t12")],
+            true,
+            Source::Env,
+        ),
         (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Herdr")], false, Source::Default),
         (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "tmux")], false, Source::Default),
         (&[], false, Source::Default),

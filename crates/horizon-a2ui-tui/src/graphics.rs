@@ -321,7 +321,7 @@ pub fn interactive() -> io::Result<String> {
     Ok(format!(
         "{{\"termProgram\":{},\"herdr\":{},\"answers\":{},\"shows\":{{{}}}}}",
         env("TERM_PROGRAM").map_or("null".into(), |v| format!("\"{v}\"")),
-        env("HERDR_PANE_ID").is_some() || env("HERDR_ENV").as_deref() == Some("1"),
+        horizon_tui::caps::Env::from_process().herdr,
         auto.to_json(),
         seen.join(",")
     ))

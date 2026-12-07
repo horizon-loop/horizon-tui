@@ -109,7 +109,7 @@ pub fn mouse() -> io::Result<String> {
         "{{\"termProgram\":{},\"term\":{},\"herdr\":{},\"clicks\":[{}],\"motion\":[{}],\"helpPointer\":{}}}",
         q(env("TERM_PROGRAM")),
         q(env("TERM")),
-        env("HERDR_PANE_ID").is_some() || env("HERDR_ENV").as_deref() == Some("1"),
+        horizon_tui::caps::Env::from_process().herdr,
         list(&clicks),
         list(&moves),
         help.map_or("null".into(), |b| b.to_string()),

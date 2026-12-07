@@ -17,7 +17,8 @@ pub struct Env {
     pub no_color: bool,
     /// `KITTY_WINDOW_ID` is set.
     pub kitty_window_id: bool,
-    /// Inside a Herdr pane (`HERDR_PANE_ID` is set, or `HERDR_ENV=1`).
+    /// Inside a Herdr pane: the herdr multiplexer's (`HERDR_PANE_ID` is set, or `HERDR_ENV=1`) or Herdr.app's, whose
+    /// panes are herdr-core terminals (`HC_TERMINAL_ID` is set; they inherit `TERM_PROGRAM=ghostty`).
     pub herdr: bool,
     /// The first set of `LC_ALL`, `LC_CTYPE`, `LANG`.
     pub locale: Option<String>,
@@ -33,7 +34,9 @@ impl Env {
             colorfgbg: var("COLORFGBG"),
             no_color: var("NO_COLOR").is_some(),
             kitty_window_id: var("KITTY_WINDOW_ID").is_some(),
-            herdr: var("HERDR_PANE_ID").is_some() || var("HERDR_ENV").as_deref() == Some("1"),
+            herdr: var("HERDR_PANE_ID").is_some()
+                || var("HERDR_ENV").as_deref() == Some("1")
+                || var("HC_TERMINAL_ID").is_some(),
             locale: var("LC_ALL").or_else(|| var("LC_CTYPE")).or_else(|| var("LANG")),
         }
     }
