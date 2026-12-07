@@ -324,16 +324,34 @@ impl App {
             Some(path) => {
                 if let Err(e) = self.processor.write(surface, &path, &Scope::root(), value.clone()) {
                     self.emit(RendererMessage::Error(e).to_json().to_string());
-                } else if self.opts.data_changes {
-                    let body = obj([
-                        ("surfaceId", Value::String(surface.into())),
-                        ("path", Value::String(path)),
-                        ("value", value),
-                    ]);
-                    self.emit(line("dataModelChanged", body));
+                } else {
+                    // the focusables are as the last frame drew them: keys and pastes that arrive together (one
+                    // read, no frame between) edit the value as it is now, not as it was drawn
+                    for f in self.focusables.iter_mut().filter(|f| f.id.surface == surface) {
+                        let bound: Vec<String> =
+                            f.el.bindings
+                                .iter()
+                                .filter(|(_, b)| b.as_str() == Some(path.as_str()))
+                                .map(|(k, _)| k.clone())
+                                .collect();
+                        for k in bound {
+                            f.el.props.insert(k, value.clone());
+                        }
+                    }
+                    if self.opts.data_changes {
+                        let body = obj([
+                            ("surfaceId", Value::String(surface.into())),
+                            ("path", Value::String(path)),
+                            ("value", value),
+                        ]);
+                        self.emit(line("dataModelChanged", body));
+                    }
                 }
             }
             None => {
+                for f in self.focusables.iter_mut().filter(|f| f.id.surface == surface && f.el.key == el.key) {
+                    f.el.props.insert(prop.into(), value.clone());
+                }
                 self.locals.insert((surface.into(), el.key.clone(), prop.into()), value);
             }
         }
