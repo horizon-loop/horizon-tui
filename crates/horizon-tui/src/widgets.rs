@@ -179,6 +179,8 @@ pub fn nf<'a>(s: &Screen, g: &'a str) -> &'a str {
 
 /// FileDrop's icon: Material Design's upload under `Screen::nerd`, else ↑.
 pub const UPLOAD: (&str, &str) = ("\u{F0552}", "↑");
+/// A file chip's mark, the web's git-commit icon, under `Screen::nerd`; else ⌸.
+pub const COMMIT: (&str, &str) = ("\u{F0718}", "⌸");
 
 /// Two colours a reader can't tell apart (OKLab distance under 0.02).
 fn near(a: Rgb, b: Rgb) -> bool {
@@ -732,37 +734,27 @@ pub fn file_drop(
     focused: bool,
     name: Option<&str>,
 ) -> i32 {
-    // the hint wraps inside the dashed outline (one row when it fits, as the design shows)
-    let hint_lines = wrap_plain(hint, (w - 7).max(1));
-    let h = 1 + hint_lines.len() as i32;
+    // the icon, the title and the hint centred inside the dashed outline, as the web, a blank row above and below
+    // them; the hint wraps. ⌘V lives in the key bar.
+    let lines = wrap_plain(hint, (w - 8).max(1));
+    let h = 4 + lines.len() as i32;
     let col = if focused { s.fgc(Tok::FocusRing, None) } else { s.fgc(Tok::LineStrong, None) };
-    let mid = "┄".repeat((w - 2).max(0) as usize);
-    s.put(x, y, &format!("╭{mid}╮"), col, Bg::Keep, Attrs::NONE);
+    let dash = "┄".repeat((w - 2).max(0) as usize);
+    s.put(x, y, &format!("╭{dash}╮"), col, Bg::Keep, Attrs::NONE);
     for i in 0..h {
         s.put(x, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
         s.put(x + w - 1, y + 1 + i, "┆", col, Bg::Keep, Attrs::NONE);
     }
-    s.put(x, y + h + 1, &format!("╰{mid}╯"), col, Bg::Keep, Attrs::NONE);
+    s.put(x, y + h + 1, &format!("╰{dash}╯"), col, Bg::Keep, Attrs::NONE);
+    let mid = x + w.div_euclid(2);
     let c = s.fgc(Tok::FgMuted, None);
-    s.put(x + 3, y + 1, if s.nerd { UPLOAD.0 } else { UPLOAD.1 }, c, Bg::Keep, Attrs::NONE);
+    s.put(mid - 1, y + 2, if s.nerd { UPLOAD.0 } else { UPLOAD.1 }, c, Bg::Keep, Attrs::NONE);
     let c = s.fgc(Tok::Fg, None);
-    s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD);
+    s.put(mid - width(title).div_euclid(2), y + 3, title, c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::FgMuted, None);
-    for (i, line) in hint_lines.iter().enumerate() {
-        s.put(x + 5, y + 2 + i as i32, line, c, Bg::Keep, Attrs::NONE);
+    for (i, line) in lines.iter().enumerate() {
+        s.put(mid - width(line).div_euclid(2), y + 4 + i as i32, line, c, Bg::Keep, Attrs::NONE);
     }
-    let kx = x + w - 22;
-    // the paste key only where it leaves the title room
-    if x + 5 + width(title) + 2 > kx {
-        s.region(name.unwrap_or("drop"), x, y, w, h + 2);
-        return h + 2;
-    }
-    let fill =
-        if s.is16() { ansi(8) } else { s.tok(if dark(s) { Tok::KeyTop } else { Tok::Well }, s.bg_at(kx, y + 1)) };
-    let c = s.fgc(Tok::Fg, None);
-    pill(s, kx, y + 1, &[span("⌘V", c, Attrs::NONE)], fill, false, false, None, false);
-    let c = s.fgc(Tok::FgSubtle, None);
-    s.put(kx + 5, y + 1, "paste a path", c, Bg::Keep, Attrs::NONE);
     s.region(name.unwrap_or("drop"), x, y, w, h + 2);
     h + 2
 }

@@ -107,7 +107,7 @@ fn steps(scheme: Scheme, depth: Depth) -> Screen {
         segmented(t, ix + iw - seg_w, y, &STEP, Some(0), None, Some("step-1-pick"), false);
         y += md(t, ix, y, iw - seg_w - 2, "**1.** Put `PAYCO_SANDBOX_KEY` in `.env.local`", Tok::Fg, false, false) + 1;
         hline(t, ix, y, iw, Tok::LineSoft, "─");
-        y += 2;
+        y += 1;
         segmented(t, ix + iw - seg_w, y, &STEP, None, None, Some("step-2-pick"), false);
         y += md(
             t,
@@ -220,7 +220,8 @@ fn goahead(scheme: Scheme, depth: Depth) -> Screen {
         let mut cx = ix;
         for f in ["CartStore.ts", "auth.ts", "coupon.e2e.ts"] {
             let n = format!("file-{}", f.split('.').next().unwrap().to_lowercase());
-            cx += tag(t, cx, y, f, "⌸", false, Some(&n), false, "") + 1;
+            let mark = if t.nerd { COMMIT.0 } else { COMMIT.1 };
+            cx += tag(t, cx, y, f, mark, false, Some(&n), false, "") + 1;
         }
         y += 2;
         hline(t, ix, y, iw, Tok::LineSoft, "─");
@@ -396,7 +397,8 @@ fn states(scheme: Scheme, depth: Depth) -> Screen {
     segmented(&mut s, x, 13, &STEP, Some(0), Some(1), Some("seg-focused"), false);
     caps(&mut s, rx, 8, "Chips · file, focused", Tok::FgSubtle);
     tag(&mut s, rx, 9, "coupon-gone.png", "⊡", true, Some("file-chip"), false, "~/Desktop");
-    tag(&mut s, rx + 1, 11, "CartStore.ts", "⌸", false, Some("tag-focused"), true, "");
+    let mark = if s.nerd { COMMIT.0 } else { COMMIT.1 };
+    tag(&mut s, rx + 1, 11, "CartStore.ts", mark, false, Some("tag-focused"), true, "");
     caps(&mut s, x, 15, "Option rows · ✶ recommended, focused row, Other while typing", Tok::FgSubtle);
     let (ox, ow, oy) = (x, 60, 16);
     outline(&mut s, ox, oy, ow, 5, Some("option-rows"));
@@ -482,7 +484,7 @@ fn narrow(scheme: Scheme, depth: Depth) -> Screen {
         segmented(t, ix + 3, y, &STEP, Some(0), None, Some("step-1-pick"), false);
         y += 2;
         hline(t, ix, y, iw, Tok::LineSoft, "─");
-        y += 2;
+        y += 1;
         y += md(t, ix, y, iw, "**2.** Run `payco listen --forward localhost:4242/webhooks`", Tok::Fg, false, false) + 1;
         segmented(t, ix + 3, y, &STEP, Some(1), Some(1), Some("step-2-pick"), false);
         y += 2;

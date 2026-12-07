@@ -226,7 +226,7 @@ impl<'a> Cx<'a> {
 /// stand-in is shared or loose (the rest map through `widgets::nf` where they are drawn).
 fn icon_in(nerd: bool, name: &str) -> &'static str {
     match name {
-        "GitCommit" if nerd => "\u{F0718}",
+        "GitCommit" if nerd => COMMIT.0,
         "Error" if nerd => "\u{F05D6}",
         "Upload" if nerd => "\u{F0552}",
         _ => icon(name),
@@ -498,7 +498,9 @@ fn column(cx: &mut Cx, s: &mut Screen, kids: &[El], gap: i32, x: i32, y: i32, w:
     let mut cy = y;
     let mut prev: Option<&El> = None;
     for kid in kids {
-        if let Some(p) = prev {
+        // a Divider is the space between the blocks either side of it: one row before it, none after (a focus
+        // ring above the next block may sit on the hairline)
+        if let Some(p) = prev.filter(|p| p.name != "Divider") {
             let ring = i32::from(has_pills(p) || has_pills(kid));
             cy += gap.max(ring);
         }
