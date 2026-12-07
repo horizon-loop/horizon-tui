@@ -27,6 +27,8 @@ Options:
   --theme auto|dark|light         scheme (default: the terminal's background, asked with OSC 11)
   --caps auto|round|half          pill ends: Powerline round caps or half blocks (default: by terminal;
                                   round in kitty, WezTerm, Ghostty, Rex and Herdr panes)
+  --icons auto|nerd|unicode       icons: Material Design from Symbols Nerd Font, or Unicode (default: by
+                                  terminal; Nerd Font in the same terminals as round caps)
   --mouse on|off                  pointer input (default: on)
   --ascii                         no Unicode beyond ASCII where it can be avoided
   --data-changes                  also write dataModelChanged per edit and close on quit (bluedoc)
@@ -93,6 +95,14 @@ fn flags() -> Result<Flags, String> {
                     "round" => Some(true),
                     "half" => Some(false),
                     v => return Err(format!("--caps: unknown value {v:?}")),
+                }
+            }
+            "--icons" => {
+                f.opts.nerd_icons = match value()?.as_str() {
+                    "auto" => None,
+                    "nerd" => Some(true),
+                    "unicode" => Some(false),
+                    v => return Err(format!("--icons: unknown value {v:?}")),
                 }
             }
             "--mouse" => {
@@ -178,6 +188,7 @@ fn run(f: &Flags, caps: &Caps) -> std::io::Result<()> {
         depth: caps.depth,
         base: caps.background,
         round: caps.round_caps && !caps.ascii,
+        nerd: caps.nerd_icons,
     };
     let opts = app::Opts {
         data_changes: f.data_changes,

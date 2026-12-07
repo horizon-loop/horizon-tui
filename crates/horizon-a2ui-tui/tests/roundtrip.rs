@@ -9,8 +9,13 @@ use serde_json::{Value, json};
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
 fn app(opts: Opts) -> App {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: true };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: true,
+        nerd: false,
+    };
     App::new(80, 24, look, opts)
 }
 

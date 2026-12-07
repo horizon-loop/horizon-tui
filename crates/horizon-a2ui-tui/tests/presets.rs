@@ -16,8 +16,13 @@ fn dir() -> &'static Path {
 }
 
 fn app(w: i32, h: i32) -> App {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: true };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: true,
+        nerd: false,
+    };
     App::new(w, h, look, Opts { data_changes: true, asks: true, ..Opts::default() })
 }
 

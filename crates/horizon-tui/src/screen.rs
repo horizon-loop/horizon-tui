@@ -83,6 +83,8 @@ pub struct Screen {
     pub base: Rgb,
     /// Pill ends: Powerline round caps when true, half blocks otherwise.
     pub round: bool,
+    /// Icons: Material Design glyphs from Symbols Nerd Font when true, Unicode otherwise (`widgets::nf`).
+    pub nerd: bool,
     pub cells: Vec<Cell>,
     pub regions: Vec<Region>,
 }
@@ -97,6 +99,7 @@ impl Screen {
             depth,
             base,
             round: true,
+            nerd: false,
             cells: vec![Cell::BLANK; (w * h) as usize],
             regions: Vec::new(),
         }

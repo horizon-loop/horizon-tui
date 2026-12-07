@@ -10,8 +10,13 @@ use serde_json::{Value, json};
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
 fn app(w: i32, with_more: bool, data: Value) -> App {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: false };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: false,
+        nerd: false,
+    };
     let mut a = App::new(w, 40, look, Opts { data_changes: true, ..Opts::default() });
     let mut q = json!({
         "id": "root", "component": "Question", "title": "Where should notes live?",

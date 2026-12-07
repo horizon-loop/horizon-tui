@@ -8,8 +8,13 @@ use horizon_tui::theme::Tok;
 use serde_json::{Value, json};
 
 fn app(asks: bool, names: &[&str]) -> App {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: true };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: true,
+        nerd: false,
+    };
     let mut a = App::new(100, 34, look, Opts { asks, ..Opts::default() });
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed");
     for name in names {

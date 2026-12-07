@@ -154,6 +154,33 @@ fn round_caps_where_the_terminal_draws_them() {
 }
 
 #[test]
+fn nerd_icons_where_the_terminal_ships_the_font() {
+    let cases: &[(Vars, bool)] = &[
+        (&[("TERM", "xterm-ghostty")], true),
+        (&[("TERM", "xterm-kitty")], true),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "rex")], true),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "t12")], true),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal"), ("HERDR_PANE_ID", "w1:p2")], true),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "Apple_Terminal")], false),
+        (&[("TERM", "xterm-256color"), ("TERM_PROGRAM", "iTerm.app")], false),
+        (&[], false),
+    ];
+    for (vars, nerd) in cases {
+        let c = decide(vars);
+        let source = if *nerd { Source::Env } else { Source::Default };
+        assert_eq!((c.nerd_icons, c.icons_source), (*nerd, source), "{vars:?}");
+    }
+    let ghostty = env(&[("TERM", "xterm-ghostty")]);
+    let c = Caps::decide(&ghostty, &Options { nerd_icons: Some(false), ..Options::default() }, None);
+    assert_eq!((c.nerd_icons, c.icons_source), (false, Source::Flag), "--icons unicode");
+    let apple = env(&[("TERM_PROGRAM", "Apple_Terminal")]);
+    let c = Caps::decide(&apple, &Options { nerd_icons: Some(true), ..Options::default() }, None);
+    assert_eq!((c.nerd_icons, c.icons_source), (true, Source::Flag), "--icons nerd");
+    let c = Caps::decide(&ghostty, &Options { ascii: true, ..Options::default() }, None);
+    assert!(!c.nerd_icons, "--ascii draws no Nerd Font icons");
+}
+
+#[test]
 fn caps_flag_wins() {
     let kitty = env(&[("TERM", "xterm-kitty")]);
     let opts = Options { round_caps: Some(false), ..Options::default() };
@@ -219,6 +246,8 @@ fn probe_json_reports_decisions_and_raw_env() {
             "backgroundSource": "osc11",
             "roundCaps": true,
             "roundSource": "env",
+            "icons": "nerd",
+            "iconsSource": "env",
             "mouse": true,
             "utf8": true,
             "ascii": false,

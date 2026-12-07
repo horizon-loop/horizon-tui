@@ -140,6 +140,46 @@ pub fn outline(s: &mut Screen, x: i32, y: i32, w: i32, h: i32, name: Option<&str
     card(s, x, y, w, h, None, None, None, name);
 }
 
+/// A Unicode icon in the screen's icon set: under `Screen::nerd`, the Material Design glyph Symbols Nerd Font
+/// draws for it (nf-md); other glyphs pass through.
+pub fn nf<'a>(s: &Screen, g: &'a str) -> &'a str {
+    if !s.nerd {
+        return g;
+    }
+    match g {
+        "◉" => "\u{F043E}",
+        "○" => "\u{F043D}",
+        "✓" => "\u{F012C}",
+        "◶" => "\u{F0150}",
+        "⊘" => "\u{F073A}",
+        "✕" => "\u{F0156}",
+        "✎" => "\u{F0CB6}",
+        "▶" => "\u{F040A}",
+        "➜" => "\u{F048A}",
+        "⊕" => "\u{F059F}",
+        "↑" => "\u{F005D}",
+        "↓" => "\u{F0045}",
+        "⚠" => "\u{F002A}",
+        "ℹ" => "\u{F02FD}",
+        "⌸" => "\u{F0219}",
+        "◫" => "\u{F018F}",
+        "▾" => "\u{F0140}",
+        "▴" => "\u{F0143}",
+        "⋯" => "\u{F0365}",
+        "☐" => "\u{F0131}",
+        "☑" => "\u{F0132}",
+        "⊡" => "\u{F0976}",
+        "⌕" => "\u{F0349}",
+        "⌫" => "\u{F0A7A}",
+        "↗" => "\u{F0337}",
+        "✶" => "\u{F04CE}",
+        _ => g,
+    }
+}
+
+/// FileDrop's icon: Material Design's upload under `Screen::nerd`, else ↑.
+pub const UPLOAD: (&str, &str) = ("\u{F0552}", "↑");
+
 /// Two colours a reader can't tell apart (OKLab distance under 0.02).
 fn near(a: Rgb, b: Rgb) -> bool {
     let ([l, a1, b1], [l2, a2, b2]) = (crate::color::oklab(a), crate::color::oklab(b));
@@ -286,7 +326,7 @@ pub fn key(
     name: Option<&str>,
 ) -> i32 {
     use KeyVariant::*;
-    let text = if icon.is_empty() { label.to_owned() } else { format!("{icon} {label}") };
+    let text = if icon.is_empty() { label.to_owned() } else { format!("{} {label}", nf(s, icon)) };
     let under = s.bg_at(x, y);
     let (mut fill_tok, fg_tok) = match variant {
         Primary => (Some(Tok::Ink), Tok::OnInk),
@@ -403,7 +443,7 @@ pub fn eyebrow(s: &mut Screen, x: i32, y: i32, w: i32, kind: &str, badge_: Optio
 }
 
 pub fn badge(s: &mut Screen, x: i32, y: i32, label: &str, tone: Tone, icon: &str, name: Option<&str>) -> i32 {
-    let text = if icon.is_empty() { label.to_owned() } else { format!("{icon} {label}") };
+    let text = if icon.is_empty() { label.to_owned() } else { format!("{} {label}", nf(s, icon)) };
     let (tint_tok, fg_tok) = tone.toks();
     if s.is16() {
         let col = if tone == Tone::Neutral { ansi(8) } else { ansi(fg_tok.ansi().unwrap_or(7)) };
@@ -428,7 +468,7 @@ pub fn tag(
 ) -> i32 {
     let mut parts: Vec<(String, Tok)> = Vec::new();
     if !icon.is_empty() {
-        parts.push((format!("{icon} "), Tok::FgSubtle));
+        parts.push((format!("{} ", nf(s, icon)), Tok::FgSubtle));
     }
     parts.push((label.to_owned(), Tok::Fg));
     if !detail.is_empty() {
@@ -478,7 +518,7 @@ pub fn segmented(
     // either side and ends in its caps there, so picking doesn't move anything. The focus ring goes on last, its arcs
     // in those gap cells (over a cap if the picked segment is next door).
     let texts: Vec<String> =
-        options.iter().map(|(l, i)| if i.is_empty() { (*l).to_owned() } else { format!("{i} {l}") }).collect();
+        options.iter().map(|(l, i)| if i.is_empty() { (*l).to_owned() } else { format!("{} {l}", nf(s, i)) }).collect();
     let mut starts = Vec::with_capacity(texts.len());
     let mut cx = x + 1;
     for t in &texts {
@@ -704,7 +744,7 @@ pub fn file_drop(
     }
     s.put(x, y + h + 1, &format!("╰{mid}╯"), col, Bg::Keep, Attrs::NONE);
     let c = s.fgc(Tok::FgMuted, None);
-    s.put(x + 3, y + 1, "↑", c, Bg::Keep, Attrs::NONE);
+    s.put(x + 3, y + 1, if s.nerd { UPLOAD.0 } else { UPLOAD.1 }, c, Bg::Keep, Attrs::NONE);
     let c = s.fgc(Tok::Fg, None);
     s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::FgMuted, None);
@@ -747,7 +787,7 @@ pub fn inline_alert(s: &mut Screen, x: i32, y: i32, w: i32, tone: Tone, title: &
         s.put(x, y + h + 1, &format!("▝{}▘", mid("▀")), f, Bg::Set(b), Attrs::NONE);
     }
     let c = s.fgc(tone.solid(), None);
-    s.put(x + 2, y + 1, icon, c, Bg::Keep, Attrs::NONE);
+    s.put(x + 2, y + 1, nf(s, icon), c, Bg::Keep, Attrs::NONE);
     let c = s.fgc(tfg, None);
     s.put(x + 4, y + 1, title, c, Bg::Keep, Attrs::BOLD);
     for (i, line) in tl.iter().enumerate() {
@@ -922,7 +962,7 @@ pub fn card_head(
         CardStatus::Sending => ("◌", Tok::Accent),
     };
     let c = s.fgc(tok, None);
-    s.put(x, y, mark, c, Bg::Keep, Attrs::BOLD);
+    s.put(x, y, nf(s, mark), c, Bg::Keep, Attrs::BOLD);
     let tl = md(s, x + 2, y, w - 2 - rw - bw, title, Tok::Fg, true, false);
     if meta {
         caps(s, x + w - rw + 1, y, &format!("{kind} · {when}"), Tok::FgSubtle);
@@ -971,7 +1011,7 @@ pub fn collapsed(
 ) -> i32 {
     card_frame(s, x, y, w, 1, Some(name));
     let c = s.fgc(Tok::Success, None);
-    s.put(x + 3, y + 1, "✓", c, Bg::Keep, Attrs::BOLD);
+    s.put(x + 3, y + 1, nf(s, "✓"), c, Bg::Keep, Attrs::BOLD);
     let c = s.fgc(Tok::Fg, None);
     let cx = x + 5 + s.put(x + 5, y + 1, title, c, Bg::Keep, Attrs::BOLD) + 2;
     badge(s, cx, y + 1, answer, Tone::Success, "✓", Some(&format!("{name}-answer")));
@@ -1221,7 +1261,14 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     s.put(x + w - 1, ry, r, ring, Bg::Keep, Attrs::NONE);
                 }
                 let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
-                s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
+                s.put(
+                    x + 2,
+                    ry,
+                    nf(s, if on { "◉" } else { "○" }),
+                    c,
+                    Bg::Keep,
+                    if on { Attrs::BOLD } else { Attrs::NONE },
+                );
                 // what stays free on the right: ▾, "Your pick" on the open pick, and `reserve` (an ask marker)
                 let right = x + w - 4 - if is_open && on { 11 } else { 0 } - o.reserve;
                 let room = right - 1 - (x + 4);
@@ -1254,7 +1301,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     s.put(x + w - 15, ry, "Your pick", c, Bg::Keep, Attrs::NONE);
                 }
                 let c = s.fgc(Tok::FgSubtle, None);
-                s.put(x + w - 4, ry, if is_open { "▴" } else { "▾" }, c, Bg::Keep, Attrs::NONE);
+                s.put(x + w - 4, ry, nf(s, if is_open { "▴" } else { "▾" }), c, Bg::Keep, Attrs::NONE);
                 s.region(&format!("option-{}", o.id), x + 1, ry, inner, 1);
             }
             (QRow::Desc, Some(o)) => {
@@ -1280,7 +1327,7 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
                     let mut ly = ry + 2;
                     for t in list {
                         let mc = s.fgc(mtok, None);
-                        s.put(cx, ly, mark, mc, Bg::Keep, Attrs::NONE);
+                        s.put(cx, ly, nf(s, mark), mc, Bg::Keep, Attrs::NONE);
                         for line in wrap_plain(t, col - 2) {
                             let fc = s.fgc(Tok::Fg, None);
                             s.put(cx + 2, ly, &line, fc, Bg::Keep, Attrs::NONE);
@@ -1295,7 +1342,14 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
             (QRow::Other, _) => {
                 let on = picked("other");
                 let c = s.fgc(if on { Tok::Ink } else { Tok::FgSubtle }, None);
-                s.put(x + 2, ry, if on { "◉" } else { "○" }, c, Bg::Keep, if on { Attrs::BOLD } else { Attrs::NONE });
+                s.put(
+                    x + 2,
+                    ry,
+                    nf(s, if on { "◉" } else { "○" }),
+                    c,
+                    Bg::Keep,
+                    if on { Attrs::BOLD } else { Attrs::NONE },
+                );
                 let c = s.fgc(Tok::Fg, None);
                 s.put(x + 4, ry, "Other", c, Bg::Keep, Attrs::BOLD);
                 let f = FieldView {
@@ -1324,9 +1378,16 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
         s.put(x + 2, ry - 1, &"▁".repeat(n), line, Bg::Keep, Attrs::NONE);
         s.put(x + 2, ry + 1, &"▔".repeat(n), line, Bg::Keep, Attrs::NONE);
         let c = s.fgc(if more_on { Tok::Ink } else { Tok::FgSubtle }, None);
-        s.put(x + 3, ry, if more_on { "◉" } else { "○" }, c, Bg::Keep, if more_on { Attrs::BOLD } else { Attrs::NONE });
+        s.put(
+            x + 3,
+            ry,
+            nf(s, if more_on { "◉" } else { "○" }),
+            c,
+            Bg::Keep,
+            if more_on { Attrs::BOLD } else { Attrs::NONE },
+        );
         let c = s.fgc(Tok::FgMuted, None);
-        s.put(x + 5, ry, "⋯", c, Bg::Keep, Attrs::NONE);
+        s.put(x + 5, ry, nf(s, "⋯"), c, Bg::Keep, Attrs::NONE);
         let c = s.fgc(Tok::Fg, None);
         s.put(x + 7, ry, "Tell me more", c, Bg::Keep, Attrs::BOLD);
         // the explanation shortens, then drops, so the row ends inside the question

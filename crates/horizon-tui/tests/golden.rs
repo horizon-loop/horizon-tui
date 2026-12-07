@@ -2,6 +2,7 @@
 //! (`plans/horizon-tui-design.paint.py --cells`, copied to `tests/golden/`). When one differs, the approved design
 //! wins unless a new design revision is approved.
 
+use std::cell::Cell;
 use std::path::Path;
 
 use horizon_tui::widgets::*;
@@ -12,13 +13,21 @@ const STEP: [(&str, &str); 3] = [("Done", "✓"), ("Not yet", "◶"), ("Can't", 
 const CLAIM: [(&str, &str); 3] = [("Works", "✓"), ("Broken", "✕"), ("Tweak", "")];
 const QUOTE: [(&str, &str); 5] = [("Explain", ""), ("Wrong", ""), ("Do this instead", ""), ("Yes", ""), ("No", "")];
 
+thread_local! {
+    /// Draw with Nerd Font icons (the goldens under `nerd/`).
+    static NERD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Puts text, or an icon (one glyph) in the screen's icon set.
 fn put(s: &mut Screen, x: i32, y: i32, t: &str, tok: Tok, attrs: Attrs) -> i32 {
     let c = s.fgc(tok, None);
+    let t = nf(s, t);
     s.put(x, y, t, c, Bg::Keep, attrs)
 }
 
 fn pane(w: i32, h: i32, scheme: Scheme, depth: Depth, title: &str, counts: &str, agent: &str) -> (Screen, i32, i32) {
     let mut s = Screen::with_default_base(w, h, scheme, depth);
+    s.nerd = NERD.get();
     header(&mut s, 0, 2, w - 4, title, counts, agent, true);
     (s, 2, w - 4)
 }
@@ -349,6 +358,7 @@ fn quote(scheme: Scheme, depth: Depth) -> Screen {
 
 fn states(scheme: Scheme, depth: Depth) -> Screen {
     let mut s = Screen::with_default_base(100, 30, scheme, depth);
+    s.nerd = NERD.get();
     let (x, rx) = (2, 66);
     caps(&mut s, x, 0, "Keys · default, focused, pressed, disabled", Tok::FgSubtle);
     for (r, (variant, vname, label)) in [
@@ -455,6 +465,7 @@ fn states(scheme: Scheme, depth: Depth) -> Screen {
 
 fn narrow(scheme: Scheme, depth: Depth) -> Screen {
     let mut s = Screen::with_default_base(60, 30, scheme, depth);
+    s.nerd = NERD.get();
     let (mx, w) = (1, 57);
     put(&mut s, mx, 0, "payments-api", Tok::Fg, Attrs::BOLD);
     put(&mut s, mx + 14, 0, "2 open · 0 answered", Tok::FgMuted, Attrs::NONE);
@@ -567,70 +578,78 @@ fn check(name: &str, s: &Screen) {
     assert_eq!(want_regions, got_regions, "{name}: regions");
 }
 
+/// Checks a screen against its golden twice: with Unicode icons, then with Nerd Font icons (`nerd/`).
+fn both(name: &str, draw: impl Fn() -> Screen) {
+    NERD.set(false);
+    check(name, &draw());
+    NERD.set(true);
+    check(&format!("nerd/{name}"), &draw());
+}
+
 const TC: Depth = Depth::TrueColor;
 const D: Scheme = Scheme::Dark;
 
 #[test]
 fn k1_steps() {
-    check("k1-steps", &steps(D, TC));
+    both("k1-steps", || steps(D, TC));
 }
 
 #[test]
 fn k2_questions() {
-    check("k2-questions", &questions(D, TC));
+    both("k2-questions", || questions(D, TC));
 }
 
 #[test]
 fn k3_options() {
-    check("k3-options", &options(D, TC));
+    both("k3-options", || options(D, TC));
 }
 
 #[test]
 fn k4_goahead() {
-    check("k4-goahead", &goahead(D, TC));
+    both("k4-goahead", || goahead(D, TC));
 }
 
 #[test]
 fn k5_claim() {
-    check("k5-claim", &claim(D, TC));
+    both("k5-claim", || claim(D, TC));
 }
 
 #[test]
 fn k6_quote() {
-    check("k6-quote", &quote(D, TC));
+    both("k6-quote", || quote(D, TC));
 }
 
 #[test]
 fn q_light() {
-    check("q-light", &options(Scheme::Light, TC));
+    both("q-light", || options(Scheme::Light, TC));
 }
 
 #[test]
 fn q_256() {
-    check("q-256", &options(D, Depth::Ansi256));
+    both("q-256", || options(D, Depth::Ansi256));
 }
 
 #[test]
 fn q_16() {
-    check("q-16", &options(D, Depth::Ansi16));
+    both("q-16", || options(D, Depth::Ansi16));
 }
 
 #[test]
 fn states_sheet() {
-    check("states", &states(D, TC));
+    both("states", || states(D, TC));
 }
 
 #[test]
 fn narrow_pane() {
-    check("narrow", &narrow(D, TC));
+    both("narrow", || narrow(D, TC));
 }
 
 #[test]
 fn ask_on_a_button() {
-    check("ask-button", &ask_button(D, TC));
+    both("ask-button", || ask_button(D, TC));
 }
 
 #[test]
 fn ask_on_an_option() {
-    check("ask-option", &ask_option(D, TC));
+    both("ask-option", || ask_option(D, TC));
 }

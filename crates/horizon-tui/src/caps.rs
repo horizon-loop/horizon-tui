@@ -63,6 +63,8 @@ pub struct Options {
     pub theme: Option<Scheme>,
     /// `--caps`: `true` round, `false` half blocks.
     pub round_caps: Option<bool>,
+    /// `--icons`: `true` Nerd Font, `false` Unicode.
+    pub nerd_icons: Option<bool>,
     /// `--mouse`
     pub mouse: Option<bool>,
     /// `--ascii`: draw ASCII only.
@@ -104,6 +106,9 @@ pub struct Caps {
     pub background_source: Source,
     pub round_caps: bool,
     pub round_source: Source,
+    /// Icons: Material Design glyphs from Symbols Nerd Font, else Unicode.
+    pub nerd_icons: bool,
+    pub icons_source: Source,
     pub mouse: bool,
     pub utf8: bool,
     pub ascii: bool,
@@ -111,8 +116,8 @@ pub struct Caps {
 
 /// Terminals that draw 24-bit colour without saying so in `COLORTERM`.
 const TRUECOLOR_PROGRAMS: [&str; 4] = ["iTerm.app", "WezTerm", "ghostty", "vscode"];
-/// Terminals that draw the round cap glyphs (U+E0B4-U+E0B7) themselves. Rex renders with Ghostty's renderer and
-/// bundles Symbols Nerd Font.
+/// Terminals that ship Symbols Nerd Font, so draw the round cap glyphs (U+E0B4-U+E0B7) and the Material Design
+/// icons themselves. Rex renders with Ghostty's renderer and bundles the font.
 const ROUND_PROGRAMS: [&str; 3] = ["WezTerm", "ghostty", "rex"];
 const KNOWN_TERMS: [&str; 3] = ["xterm-kitty", "xterm-ghostty", "wezterm"];
 
@@ -137,17 +142,18 @@ impl Caps {
             _ => (default_background(scheme), scheme_source),
         };
 
-        let (round_caps, round_source) = match opts.round_caps {
-            Some(r) => (r, Source::Flag),
-            // A Herdr pane keeps the TERM_PROGRAM of wherever its session started, not of the client drawing it now.
-            // Herdr's app draws Powerline glyphs itself (it bundles Symbols Nerd Font), so its panes get round caps
-            // whatever the inherited variables say; `--caps half` covers attaching from a terminal that lacks them.
-            None if env.herdr => (true, Source::Env),
-            None if env.term_program_is(&ROUND_PROGRAMS) || env.term_is(&KNOWN_TERMS) || env.kitty_window_id => {
-                (true, Source::Env)
-            }
+        // A Herdr pane keeps the TERM_PROGRAM of wherever its session started, not of the client drawing it now.
+        // Herdr's app draws Nerd Font glyphs itself (it bundles Symbols Nerd Font), so its panes count whatever the
+        // inherited variables say; `--caps half` and `--icons unicode` cover attaching from a terminal without them.
+        let ships_nerd =
+            env.herdr || env.term_program_is(&ROUND_PROGRAMS) || env.term_is(&KNOWN_TERMS) || env.kitty_window_id;
+        let by_terminal = |flag: Option<bool>| match flag {
+            Some(v) => (v, Source::Flag),
+            None if ships_nerd => (true, Source::Env),
             None => (false, Source::Default),
         };
+        let (round_caps, round_source) = by_terminal(opts.round_caps);
+        let (nerd_icons, icons_source) = by_terminal(opts.nerd_icons);
 
         let utf8 = !opts.ascii
             && env.locale.as_deref().is_some_and(|l| {
@@ -163,6 +169,8 @@ impl Caps {
             background_source,
             round_caps,
             round_source,
+            nerd_icons: nerd_icons && !opts.ascii,
+            icons_source,
             mouse: opts.mouse.unwrap_or(true),
             utf8,
             ascii: opts.ascii,
@@ -197,13 +205,16 @@ impl Caps {
         let opt = |v: &Option<String>| v.as_deref().map(json_str);
         format!(
             "{{\"depth\":\"{depth}\",\"scheme\":\"{scheme}\",\"background\":\"{}\",\"backgroundReported\":{},\
-             \"backgroundSource\":\"{}\",\"roundCaps\":{},\"roundSource\":\"{}\",\"mouse\":{},\"utf8\":{},\
+             \"backgroundSource\":\"{}\",\"roundCaps\":{},\"roundSource\":\"{}\",\"icons\":\"{}\",\
+             \"iconsSource\":\"{}\",\"mouse\":{},\"utf8\":{},\
              \"ascii\":{},\"herdr\":{},\"term\":{},\"termProgram\":{},\"colorterm\":{}}}",
             self.background.hex(),
             reported.as_deref().unwrap_or("null"),
             self.background_source.name(),
             self.round_caps,
             self.round_source.name(),
+            if self.nerd_icons { "nerd" } else { "unicode" },
+            self.icons_source.name(),
             self.mouse,
             self.utf8,
             self.ascii,

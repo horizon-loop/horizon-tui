@@ -11,8 +11,13 @@ use serde_json::{Value, json};
 const CATALOG: &str = "https://horizonui.dev/a2ui/v1/catalog.json";
 
 fn app(components: Value, data: Value) -> App {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: true };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: true,
+        nerd: false,
+    };
     let mut a = App::new(80, 40, look, Opts { data_changes: true, ..Opts::default() });
     for m in [
         json!({"version": "1.0", "createSurface": {"surfaceId": "s", "catalogId": CATALOG}}),

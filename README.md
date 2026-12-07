@@ -26,6 +26,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | `--color auto\|truecolor\|256\|16` | Colour depth. Detected from `COLORTERM`, `TERM` and `TERM_PROGRAM`. |
 | `--theme auto\|dark\|light` | Scheme. Taken from the terminal's background, asked for with OSC 11. |
 | `--caps auto\|round\|half` | Pill ends. Round Powerline caps in kitty, WezTerm, Ghostty, Rex and Herdr panes; half blocks elsewhere. A Herdr pane is detected by `HERDR_PANE_ID` (the herdr multiplexer) or `HC_TERMINAL_ID` (Herdr.app, whose panes are herdr-core terminals), not the `TERM_PROGRAM` it inherits. |
+| `--icons auto\|nerd\|unicode` | Icons. Material Design glyphs from Symbols Nerd Font in the terminals that ship it (the round-cap terminals above), Unicode elsewhere. |
 | `--mouse on\|off` | Pointer input. On by default. |
 | `--ascii` | Avoid Unicode beyond ASCII where possible. |
 | `--data-changes` | Also write `dataModelChanged` for each edit, and `close` on quit (bluedoc's extras). |

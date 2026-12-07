@@ -222,6 +222,17 @@ impl<'a> Cx<'a> {
     }
 }
 
+/// The glyph to draw for a HorizonUI icon name: under Nerd Font, the Material Design icon for names whose Unicode
+/// stand-in is shared or loose (the rest map through `widgets::nf` where they are drawn).
+fn icon_in(nerd: bool, name: &str) -> &'static str {
+    match name {
+        "GitCommit" if nerd => "\u{F0718}",
+        "Error" if nerd => "\u{F05D6}",
+        "Upload" if nerd => "\u{F0552}",
+        _ => icon(name),
+    }
+}
+
 /// A glyph for a HorizonUI icon name (one cell); empty when there is none.
 pub fn icon(name: &str) -> &'static str {
     match name {
@@ -229,17 +240,18 @@ pub fn icon(name: &str) -> &'static str {
         "Clock" => "◶",
         "Ban" => "⊘",
         "Error" | "Close" | "X" => "✕",
-        "Edit" | "Pencil" => "✎",
+        "Edit" | "Pencil" | "PenLine" => "✎",
         "Play" => "▶",
         "Send" | "ArrowRight" => "➜",
         "Globe" => "⊕",
-        "ArrowUp" => "↑",
+        "ArrowUp" | "Upload" => "↑",
         "ArrowDown" => "↓",
         "Warning" | "AlertTriangle" => "⚠",
         "Info" => "ℹ",
         "Image" => "⊡",
         "File" | "FileText" | "GitCommit" => "⌸",
         "Copy" => "◫",
+        "Chat" | "MessageCircle" => "⋯",
         "Plus" => "+",
         "Search" => "⌕",
         "Star" | "Sparkle" | "Sparkles" => "✶",
@@ -364,7 +376,8 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
         "CodeBlock" => code_view(cx, s, el, x, y, w),
         "Tag" => tag_view(cx, s, el, x, y),
         "Badge" => {
-            badge(s, x, y, el.str("label"), tone_of(el.str("tone")), icon(el.str("icon")), None);
+            let ic = icon_in(s.nerd, el.str("icon"));
+            badge(s, x, y, el.str("label"), tone_of(el.str("tone")), ic, None);
             1
         }
         "InlineAlert" => {
@@ -375,7 +388,7 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
                     "info" | "accent" | "neutral" => "ℹ",
                     _ => "⚠",
                 },
-                name => icon(name),
+                name => icon_in(s.nerd, name),
             };
             inline_alert(s, x, y, w, tone_of(t), el.str("title"), el.str("text"), ic)
         }
@@ -405,14 +418,16 @@ pub fn draw(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32
         "Icon" => {
             let c = s.fgc(Tok::FgMuted, None);
             let name = el.props.get("name").and_then(Value::as_str).unwrap_or_default();
-            s.put(x, y, icon(name), c, Bg::Keep, Attrs::NONE);
+            let ic = nf(s, icon_in(s.nerd, name));
+            s.put(x, y, ic, c, Bg::Keep, Attrs::NONE);
             1
         }
         "CheckBox" => {
             let on = el.flag("value");
             let focused = cx.focused(el);
             let c = s.fgc(if focused { Tok::FocusRing } else { Tok::Fg }, None);
-            s.put(x, y, if on { "☑" } else { "☐" }, c, Bg::Keep, Attrs::NONE);
+            let ic = nf(s, if on { "☑" } else { "☐" });
+            s.put(x, y, ic, c, Bg::Keep, Attrs::NONE);
             let c = s.fgc(Tok::Fg, None);
             let lw = s.put(x + 2, y, el.str("label"), c, Bg::Keep, Attrs::NONE);
             cx.focusable(el, Kind::CheckBox, x, y, lw + 2, 1);
@@ -626,7 +641,8 @@ fn button(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32) -> i32 {
     } else {
         KeyState::Default
     };
-    let w = key(s, x, y, &el.label(), variant(el.str("variant")), state, icon(el.str("leading")), None);
+    let ic = icon_in(s.nerd, el.str("leading"));
+    let w = key(s, x, y, &el.label(), variant(el.str("variant")), state, ic, None);
     if state != KeyState::Disabled && el.has_action("action") {
         cx.focusable(el, Kind::Button, x, y, w, 1);
     }
@@ -945,7 +961,8 @@ fn shell_tokens(line: &str, lang: &str) -> Vec<(String, CodeTok)> {
 fn tag_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32) -> i32 {
     let remove = el.has_action("onRemove");
     let focused = cx.focused(el);
-    let w = tag(s, x, y, el.str("label"), icon(el.str("icon")), remove, None, focused, "");
+    let ic = icon_in(s.nerd, el.str("icon"));
+    let w = tag(s, x, y, el.str("label"), ic, remove, None, focused, "");
     if remove {
         cx.focusable(el, Kind::Tag, x, y, w, 1);
     }

@@ -12,8 +12,13 @@ fn pane(w: i32, names: &[&str]) -> Vec<String> {
 
 /// The pane after `extra` host lines (askState and the like).
 fn pane_with(w: i32, names: &[&str], extra: &[String]) -> Vec<String> {
-    let look =
-        Look { scheme: Scheme::Dark, depth: Depth::TrueColor, base: Tok::Canvas.value(Scheme::Dark).rgb, round: false };
+    let look = Look {
+        scheme: Scheme::Dark,
+        depth: Depth::TrueColor,
+        base: Tok::Canvas.value(Scheme::Dark).rgb,
+        round: false,
+        nerd: false,
+    };
     let mut a = App::new(w, 60, look, Opts { data_changes: true, asks: true, ..Opts::default() });
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed");
     for n in names {

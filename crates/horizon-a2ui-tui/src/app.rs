@@ -27,6 +27,8 @@ pub struct Look {
     pub depth: Depth,
     pub base: Rgb,
     pub round: bool,
+    /// Nerd Font icons (`Screen::nerd`).
+    pub nerd: bool,
 }
 
 /// What the host turned on.
@@ -1163,6 +1165,7 @@ impl App {
         self.instances.insert(sid.to_owned(), inst);
         let mut s = Screen::new(self.w, 1200, self.look.scheme, self.look.depth, self.look.base);
         s.round = self.look.round;
+        s.nerd = self.look.nerd;
         let no_marks = HashMap::new();
         let marks = self.marks.get(sid).unwrap_or(&no_marks);
         let folded = self.folded.contains(sid) && !self.unfolded.contains(sid);
@@ -1363,6 +1366,7 @@ impl App {
         // compose
         let mut screen = Screen::new(w, h, self.look.scheme, self.look.depth, self.look.base);
         screen.round = self.look.round;
+        screen.nerd = self.look.nerd;
         let mut focusables = Vec::new();
         let mut askables = Vec::new();
         for (s, sh, top, f, a) in parts {
