@@ -43,7 +43,7 @@ pub struct Opts {
 }
 
 /// Key-bar entries: the key and what it does.
-type KeyList = Vec<(&'static str, &'static str)>;
+type KeyList = Vec<(&'static str, String)>;
 
 struct AskOpen {
     target: Askable,
@@ -1189,11 +1189,11 @@ impl App {
         }
         right.push(("q".into(), "close".into()));
         if self.ask.is_some() {
-            return (vec![("Enter", "ask"), ("Esc", "cancel")], vec![("q".into(), "close".into())]);
+            return (vec![("Enter", "ask".into()), ("Esc", "cancel".into())], vec![("q".into(), "close".into())]);
         }
         let cur = self.current();
         let editing = cur.as_ref().is_some_and(|f| self.states.get(&f.id).is_some_and(|s| s.editing));
-        let mut left: Vec<(&'static str, &'static str)> = match cur.as_ref().map(|f| &f.kind) {
+        let left: Vec<(&'static str, &'static str)> = match cur.as_ref().map(|f| &f.kind) {
             Some(Kind::Field { multiline }) if editing => {
                 let mut v = vec![("Tab", "next"), ("⇧Tab", "back")];
                 v.push(if *multiline { ("⌥Enter", "new line") } else { ("Enter", "keep") });
@@ -1220,7 +1220,8 @@ impl App {
             {
                 vec![("↑↓", "option"), ("Space", "pick"), ("Enter", "ask")]
             }
-            Some(Kind::Question(_)) => vec![("↑↓", "option"), ("Space", "pick"), ("→", "open"), ("Enter", "answer")],
+            // Enter before → open: a narrow bar drops open first
+            Some(Kind::Question(_)) => vec![("↑↓", "option"), ("Space", "pick"), ("Enter", ""), ("→", "open")],
             Some(Kind::Drop) => vec![("⌘V", "paste a path"), ("Tab", "next")],
             Some(Kind::Mark(_)) => vec![("←→", "mark"), ("Enter", "open its card")],
             Some(Kind::Copy) => vec![("Enter", "copy"), ("Tab", "next")],
@@ -1229,8 +1230,15 @@ impl App {
             Some(Kind::Show) => vec![("Enter", "show"), ("Tab", "next")],
             None => vec![("Tab", "next")],
         };
+        let mut left: KeyList = left.into_iter().map(|(k, what)| (k, what.to_owned())).collect();
+        // Enter on a Question sends with its key's label (submitLabel, else Send answer)
+        if let Some(f) = cur.as_ref().filter(|f| matches!(f.kind, Kind::Question(_)))
+            && let Some(enter) = left.iter_mut().find(|(_, what)| what.is_empty())
+        {
+            enter.1 = horizon_tui::views::submit_label(&f.el, false).to_lowercase();
+        }
         if self.opts.asks && !editing {
-            left.push(("?", "ask"));
+            left.push(("?", "ask".into()));
         }
         (left, right)
     }
@@ -1414,6 +1422,7 @@ impl App {
         } else {
             let (left, right) = self.keys();
             let right: Vec<(&str, &str)> = right.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            let left: Vec<(&str, &str)> = left.iter().map(|(a, b)| (*a, b.as_str())).collect();
             widgets::keybar(&mut screen, h - 1, &left, &right);
         }
         // the ask field over everything

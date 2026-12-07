@@ -106,7 +106,7 @@ fn tell_me_more_stays_inside_the_card() {
 fn the_key_bar_shortens_instead_of_overlapping() {
     let lines = pane(66, &["options"]);
     let bar = lines.last().unwrap();
-    assert!(bar.contains("▐Enter▌ answer") && bar.trim_end().ends_with("▐q▌ close"), "{bar}");
+    assert!(bar.contains("▐Enter▌ send answer") && bar.trim_end().ends_with("▐q▌ close"), "{bar}");
     // narrower still: keys drop from the end, whole, never cut
     let bar = pane(44, &["options"]).last().unwrap().clone();
     assert!(bar.trim_end().ends_with("▐q▌ close"), "{bar}");

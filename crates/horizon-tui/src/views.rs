@@ -779,8 +779,9 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         },
         multiple: el.flag("multiple"),
         status_line,
-        // the send key asks while Tell me more (with its field) is the pick
-        key_label: if more_open { "Ask" } else { "Answer" }.into(),
+        // the send key: Question's submitLabel, Send answer without one, and Ask while Tell me more (with its
+        // field) is the pick, whatever submitLabel says
+        key_label: submit_label(el, more_open),
         show_key: has_key,
     };
     let thread: Vec<(String, String, bool)> = el
@@ -840,6 +841,15 @@ fn question_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -
         }
     }
     if framed_ { body_h + 4 } else { body_h }
+}
+
+/// The label of a Question's send key: `submitLabel`, else Send answer; Ask while Tell me more is the pick.
+pub fn submit_label(el: &El, more_open: bool) -> String {
+    match (more_open, el.str("submitLabel")) {
+        (true, _) => "Ask".into(),
+        (false, "") => "Send answer".into(),
+        (false, l) => l.to_owned(),
+    }
 }
 
 fn field_view(cx: &mut Cx, s: &mut Screen, el: &El, x: i32, y: i32, w: i32) -> i32 {

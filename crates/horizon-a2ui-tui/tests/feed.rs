@@ -57,12 +57,13 @@ fn pinned_composer_stays_at_the_bottom() {
     fixture(&mut a, "steps");
     ctl(&mut a, json!({"version": "1.0", "pin": {"surfaceId": "compose", "at": "bottom"}}));
     let text = a.frame().plain();
-    let send = row_of(&text, "Send").expect("the composer shows");
+    // the composer's Send sits on the row with Open in browser (cards' keys read Send answer)
+    let send = row_of(&text, "Open in browser").expect("the composer shows");
     assert!(send >= 24, "Send sits just above the key bar:\n{text}");
     // scrolling moves the cards, not the composer
     key(&mut a, KeyCode::PageDown);
     let after = a.frame().plain();
-    assert_eq!(row_of(&after, "Send"), Some(send), "{after}");
+    assert_eq!(row_of(&after, "Open in browser"), Some(send), "{after}");
     assert_ne!(after, text);
 }
 

@@ -15,7 +15,7 @@
   │  ╰───────────────────────────────────────────────────────────────────────────────────────╯  │
   │    ○ ⋯ Tell me more  None of these yet: the agent answers before you pick.                │
   │                                                                                             │
-  │   Recommended pick · not answered yet                                            Answer   │
+  │   Recommended pick · not answered yet                                       Send answer   │
   │                                                                                             │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
 
@@ -31,4 +31,4 @@
 
 
 
- ↑↓ option   Space pick   → open   Enter answer   ? ask                       q close
+ ↑↓ option   Space pick   Enter send answer   → open   ? ask                  q close

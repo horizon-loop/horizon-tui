@@ -1193,15 +1193,20 @@ pub fn question(s: &mut Screen, x: i32, y: i32, w: i32, q: &QuestionView) -> i32
     } else {
         ry += 1;
     }
-    // the status line ends before the send key
-    let room = if q.show_key { w - width(&q.key_label) - 4 - 3 } else { w - 2 };
+    // the send key takes at most half the row (a long submitLabel ends in …); the status line ends before it
+    let label = if width(&q.key_label) > (w - 2) / 2 - 4 {
+        py_prefix(&q.key_label, ((w - 2) / 2 - 5).max(1)) + "…"
+    } else {
+        q.key_label.clone()
+    };
+    let room = if q.show_key { w - width(&label) - 4 - 3 } else { w - 2 };
     let status =
         if width(&q.status_line) <= room { q.status_line.clone() } else { py_prefix(&q.status_line, room - 1) + "…" };
     let c = s.fgc(Tok::FgSubtle, None);
     s.put(x + 1, ry, &status, c, Bg::Keep, Attrs::NONE);
     if q.show_key {
         let state = if focus == Some("key") { KeyState::Focused } else { KeyState::Default };
-        key(s, x + w - width(&q.key_label) - 4, ry, &q.key_label, KeyVariant::Primary, state, "", Some("answer"));
+        key(s, x + w - width(&label) - 4, ry, &label, KeyVariant::Primary, state, "", Some("answer"));
     }
     total
 }
