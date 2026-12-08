@@ -32,7 +32,7 @@ horizon-a2ui-tui --probe        # what this terminal supports, as JSON
 | `--data-changes` | Also write `dataModelChanged` for each edit, and `close` on quit (bluedoc's extras). |
 | `--asks` | Point and ask: `?` on the focused element, `A` for ask mode, or ⌥-click any element (holding ⌥ tints what a click would ask about); writes `ask` lines. |
 | `--bell` | A `notify` line also rings the terminal bell. Off by default. |
-| `--graphics auto\|kitty\|off` | Chrome as cells, or as kitty pictures under the terminal's text (the rich mode). Kitty where the terminal answers kitty's query and reports its cell size (CSI 16 t), asked once at startup, 600 ms at most. Herdr panes, tmux, 16 colours and `--ascii` get cells without asking. |
+| `--graphics auto\|kitty\|off` | Chrome as cells, or as kitty pictures under the terminal's text (the rich mode). Kitty where the terminal answers kitty's query and reports its cell size (CSI 16 t), asked once at startup, 600 ms at most. tmux, 16 colours and `--ascii` get cells without asking; Herdr panes are asked like any terminal (Herdr.app's answer kitty). |
 | `--probe` | Print what the terminal supports as JSON, then exit; `rich` and `richWhy` give the graphics decision. |
 
 ## The host contract

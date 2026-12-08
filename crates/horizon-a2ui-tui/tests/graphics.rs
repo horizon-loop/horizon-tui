@@ -13,14 +13,21 @@ use serde_json::Value;
 /// Runs `--probe` in a pseudo-terminal under `term`; `answer` is written once the queries arrive (`None`: silence).
 /// Returns the probe's JSON and how long it took.
 fn probe(term: &str, answer: Option<&[u8]>) -> (Value, Duration) {
+    probe_in(&[("TERM", term)], answer)
+}
+
+/// [`probe`] with these environment variables (TERM among them).
+fn probe_in(vars: &[(&str, &str)], answer: Option<&[u8]>) -> (Value, Duration) {
     let bin = Path::new(env!("CARGO_BIN_EXE_horizon-a2ui-tui"));
     let pty = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
     let mut cmd = CommandBuilder::new(bin);
     // --theme and --color skip the OSC 11 question, so the graphics queries are the only ones
     cmd.args(["--probe", "--theme", "dark", "--color", "truecolor"]);
-    cmd.env("TERM", term);
     for k in ["TERM_PROGRAM", "TMUX", "HERDR_PANE_ID", "HERDR_ENV", "HC_TERMINAL_ID", "KITTY_WINDOW_ID", "NO_COLOR"] {
         cmd.env_remove(k);
+    }
+    for (k, v) in vars {
+        cmd.env(k, v);
     }
     let start = Instant::now();
     let mut child = pty.slave.spawn_command(cmd).unwrap();
@@ -72,6 +79,18 @@ fn kitty_answering_with_a_cell_size_turns_the_rich_mode_on() {
 }
 
 #[test]
+fn a_herdr_app_pane_answering_kitty_gets_the_rich_mode_at_its_9x20_cells() {
+    // what a Herdr.app pane sets and answers (Andrei's --probe there)
+    let vars = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "t12")];
+    let (v, _) = probe_in(&vars, Some(b"\x1b_Gi=31;OK\x1b\\\x1b[6;20;9t\x1b[?62;22c"));
+    assert_eq!((v["rich"].as_str(), v["herdr"].as_bool()), (Some("kitty"), Some(true)), "{v}");
+    assert_eq!(v["richCellPx"], serde_json::json!([9, 20]));
+    // a background herdr-core terminal answers without kitty: cells
+    let (v, _) = probe_in(&vars, Some(b"\x1b[6;20;10t\x1b[?62;22c"));
+    assert_eq!(v["rich"], "cells", "{v}");
+}
+
+#[test]
 fn a_silent_terminal_gets_cells_after_the_wait() {
     let (v, took) = probe("xterm-256color", None);
     assert_eq!(v["rich"], "cells", "{v}");
@@ -92,27 +111,46 @@ fn quote(p: &Path) -> String {
 
 #[test]
 fn the_rich_mode_places_a_cards_chrome_and_deletes_it_with_the_card() {
+    // kitty with 8x16 px cells; a Herdr.app pane with 9x20
+    placement("kitty", &[("TERM", "xterm-kitty")], b"\x1b_Gi=31;OK\x1b\\\x1b[6;16;8t\x1b[?62;22c", (8, 16));
+    placement(
+        "herdr",
+        &[("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "t12")],
+        b"\x1b_Gi=31;OK\x1b\\\x1b[6;20;9t\x1b[?62;22c",
+        (9, 20),
+    );
+}
+
+/// Runs the options card in a pseudo-terminal that answers `answer` with `vars` set; checks its picture is sent,
+/// placed at the pane's width in `cell` pixels, scrolled, deleted with deleteSurface and cleared on q.
+fn placement(name: &str, vars: &[(&str, &str)], answer: &[u8], cell: (u32, u32)) {
     let dir = std::env::temp_dir();
     let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed/options.jsonl");
     let first = std::fs::read_to_string(&card).unwrap();
     let sid = first.split("\"surfaceId\": \"").nth(1).and_then(|s| s.split('"').next()).unwrap().to_owned();
-    let del = dir.join(format!("hz-a2ui-tui-rich-del-{}.jsonl", std::process::id()));
+    let del = dir.join(format!("hz-a2ui-tui-rich-del-{name}-{}.jsonl", std::process::id()));
     std::fs::write(&del, format!("{{\"version\": \"1.0\", \"deleteSurface\": {{\"surfaceId\": \"{sid}\"}}}}\n"))
         .unwrap();
     let bin = Path::new(env!("CARGO_BIN_EXE_horizon-a2ui-tui"));
-    // the card, then (once its picture is placed) its deleteSurface; stdin stays open so only q ends the pane
+    let more = |n: &str| quote(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/feed/{n}.jsonl")));
+    // the card and two more (taller than the pane, so it scrolls), then the card's deleteSurface; stdin stays open
+    // so only q ends the pane
     let script = format!(
-        "(cat {}; sleep 2; cat {}; sleep 20) | {} --graphics auto --theme dark --color truecolor > /dev/null",
+        "(cat {} {} {}; sleep 4; cat {}; sleep 20) | {} --graphics auto --theme dark --color truecolor > /dev/null",
         quote(&card),
+        more("steps"),
+        more("goahead"),
         quote(&del),
         quote(bin)
     );
     let pty = native_pty_system().openpty(PtySize { rows: 34, cols: 100, pixel_width: 0, pixel_height: 0 }).unwrap();
     let mut cmd = CommandBuilder::new("sh");
     cmd.args(["-c", &script]);
-    cmd.env("TERM", "xterm-kitty");
-    for k in ["TERM_PROGRAM", "TMUX", "HERDR_PANE_ID", "HERDR_ENV", "HC_TERMINAL_ID", "NO_COLOR"] {
+    for k in ["TERM_PROGRAM", "TMUX", "HERDR_PANE_ID", "HERDR_ENV", "HC_TERMINAL_ID", "KITTY_WINDOW_ID", "NO_COLOR"] {
         cmd.env_remove(k);
+    }
+    for (k, v) in vars {
+        cmd.env(k, v);
     }
     let mut child = pty.slave.spawn_command(cmd).unwrap();
     drop(pty.slave);
@@ -141,13 +179,31 @@ fn the_rich_mode_places_a_cards_chrome_and_deletes_it_with_the_card() {
         false
     };
     assert!(wait_for("\x1b[c", &mut seen), "the startup query");
-    // a kitty terminal with 8 x 16 px cells
-    writer.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[6;16;8t\x1b[?62;22c").unwrap();
+    writer.write_all(answer).unwrap();
     writer.flush().unwrap();
     assert!(wait_for("\x1b_Ga=t,f=100,i=1,q=2,", &mut seen), "the card's chrome is sent as a PNG");
     assert!(wait_for(",z=-1073741825,C=1,q=2\x1b\\", &mut seen), "and placed under the cells");
     let text = String::from_utf8_lossy(&seen).into_owned();
-    assert!(text.contains("\x1b_Ga=p,i=1,p=1,x=0,y=0,w=800,"), "at the pane's width: {text:?}");
+    let at = format!("\x1b_Ga=p,i=1,p=1,x=0,y=0,w={},", 100 * cell.0);
+    assert!(text.contains(&at), "{name}: at the pane's width in its cells: {text:?}");
+    // PageDown: the card's picture is placed again from a later row of it (whole rows of its cells) or unplaced
+    let before = seen.len();
+    writer.write_all(b"\x1b[6~").unwrap();
+    writer.flush().unwrap();
+    let moved = |seen: &[u8]| {
+        let t = String::from_utf8_lossy(&seen[before..]).into_owned();
+        t.contains("\x1b_Ga=d,d=i,i=1,q=2\x1b\\")
+            || t.split("\x1b_Ga=p,i=1,p=1,x=0,y=").skip(1).any(|r| {
+                r.split(',').next().and_then(|y| y.parse::<u32>().ok()).is_some_and(|y| y > 0 && y % cell.1 == 0)
+            })
+    };
+    let start = Instant::now();
+    while !moved(&seen) && start.elapsed() < Duration::from_secs(5) {
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(50)) {
+            seen.extend(chunk);
+        }
+    }
+    assert!(moved(&seen), "{name}: scrolling moves the picture by whole rows of {cell:?}");
     assert!(wait_for("\x1b_Ga=d,d=I,i=1,q=2\x1b\\", &mut seen), "deleteSurface deletes the picture");
     writer.write_all(b"q").unwrap();
     writer.flush().unwrap();

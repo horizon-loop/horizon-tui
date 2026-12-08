@@ -142,13 +142,13 @@ impl GraphicsChoice {
     }
 
     /// Decided without asking the terminal: the flag, or an environment where pictures can't reach the screen or
-    /// would clash with the cells (`None`: ask). Herdr.app's herdr-core terminals and Herdr's multiplexer draw no
-    /// kitty graphics; tmux needs its passthrough; 16 colours and ASCII keep the outline fallback.
+    /// would clash with the cells (`None`: ask). tmux needs its passthrough; 16 colours and ASCII keep the outline
+    /// fallback. Herdr is asked like any other terminal: a Herdr.app pane answers kitty's query (9x20 px cells), a
+    /// background herdr-core terminal doesn't.
     pub fn without_asking(env: &Env, opts: &Options, depth: Depth) -> Option<GraphicsChoice> {
         match opts.graphics {
             Some(false) => Some(GraphicsChoice::cells(Source::Flag, "--graphics off")),
             Some(true) => None,
-            None if env.herdr => Some(GraphicsChoice::cells(Source::Env, "a Herdr pane draws no kitty graphics")),
             None if env.tmux => Some(GraphicsChoice::cells(
                 Source::Env,
                 "tmux passes kitty graphics through only with its passthrough on",

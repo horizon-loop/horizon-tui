@@ -248,6 +248,21 @@ mod tests {
     }
 
     #[test]
+    fn herdr_apps_9x20_cells_scale_the_picture() {
+        // a card two rows down, a hairline through row 3, at Herdr.app's 9x20 px cells
+        let shapes = [
+            Shape::rect(1.0, 0.5, 4.0, 2.0, 14.0, Some(FILL), None),
+            Shape::Line { x: 1.0, y: 3.0, w: 4.0, color: LINE },
+        ];
+        let pm = draw(&svg(&shapes, 6, 4, (9, 20))).unwrap();
+        assert_eq!((pm.width(), pm.height()), (54, 80));
+        assert_eq!(px(&pm, 27, 30), [0x1c, 0x1c, 0x1f, 255], "the fill inside cells 1..5, rows 0.5..2.5");
+        assert_eq!(px(&pm, 27, 5)[3], 0, "above the card's top half row");
+        assert_eq!(px(&pm, 20, 70), [0x2e, 0x2e, 0x33, 255], "the hairline through row 3's middle");
+        assert_eq!(px(&pm, 20, 69)[3], 0);
+    }
+
+    #[test]
     fn the_same_svg_has_the_same_fingerprint() {
         let a = svg(&[Shape::rect(0.0, 0.0, 4.0, 2.0, 6.0, Some(Rgb(1, 2, 3)), None)], 4, 2, CELL);
         let b = svg(&[Shape::rect(0.0, 0.0, 4.0, 2.0, 6.0, Some(Rgb(1, 2, 4)), None)], 4, 2, CELL);

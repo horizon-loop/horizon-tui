@@ -189,11 +189,14 @@ fn rich_mode_where_kitty_answers_with_a_cell_size() {
     let ask = |vars: Vars| GraphicsChoice::without_asking(&env(vars), &auto, tc);
     assert_eq!(ask(&[("TERM", "xterm-ghostty")]), None, "Ghostty: ask");
     assert_eq!(ask(&[("TERM_PROGRAM", "rex")]), None, "Rex: ask");
-    for vars in [&[("HC_TERMINAL_ID", "t12")][..], &[("HERDR_PANE_ID", "w1:p2")], &[("TMUX", "/tmp/tmux-501/default")]]
-    {
-        let c = ask(vars).expect("decided without asking");
-        assert_eq!((c.graphics, c.source), (Graphics::Cells, Source::Env), "{vars:?}");
-    }
+    // Herdr is asked: a Herdr.app pane answers kitty, a background herdr-core terminal doesn't
+    assert_eq!(ask(&[("TERM_PROGRAM", "ghostty"), ("HC_TERMINAL_ID", "t12")]), None, "Herdr.app: ask");
+    assert_eq!(ask(&[("HERDR_PANE_ID", "w1:p2")]), None, "the herdr multiplexer: ask");
+    let c = ask(&[("TMUX", "/tmp/tmux-501/default")]).expect("decided without asking");
+    assert_eq!((c.graphics, c.source), (Graphics::Cells, Source::Env), "tmux");
+    // Herdr.app's 9x20 px cells
+    let c = GraphicsChoice::from_answers(&auto, true, Some((9, 20)));
+    assert_eq!(c.graphics, Graphics::Kitty { cell_px: (9, 20) });
     let c = GraphicsChoice::without_asking(&env(&[]), &auto, Depth::Ansi16).unwrap();
     assert_eq!(c.graphics, Graphics::Cells, "16 colours keep the outlines");
     // then the answers
