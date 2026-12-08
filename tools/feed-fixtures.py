@@ -6,7 +6,8 @@ Stdlib only:
     python3 tools/feed-fixtures.py --bluedoc <bluedoc checkout>
 
 Each of the six card kinds goes through bluedoc's own `skills/bluedoc/scripts/feed.py` `expand()`, with the cards
-the approved horizon-tui design screens show. The feed header is the one-row form bluedoc agreed to (a Row of three
+the approved horizon-tui design screens show, as a feed pane fetches them (`question_more`: Tell me more as the
+Question's own field, moreText and morePlaceholder). The feed header is the one-row form bluedoc agreed to (a Row of three
 Texts); the composer is the one bluedoc's Rex pane sends (`rex/bluedoc_feed/rexfeed.py` `compose_surface`).
 Writes `crates/horizon-a2ui-tui/tests/fixtures/feed/*.jsonl` and notes bluedoc's revision in the README there.
 """
@@ -73,7 +74,8 @@ def header():
 
 
 def compose(rexfeed):
-    return rexfeed.compose_surface("Claude Code", "")
+    # the Send key's label as the pane binds it, for the header's one answered card
+    return rexfeed.compose_surface("Claude Code", "", rexfeed.send_label({"answered": 1}))
 
 
 def main():
@@ -84,6 +86,9 @@ def main():
     sys.path.insert(0, str(args.bluedoc / "skills" / "bluedoc" / "scripts"))
     import feed  # noqa: E402  (bluedoc's)
     OUT.mkdir(parents=True, exist_ok=True)
+    # the surfaces a feed pane fetches (?via=pane): Tell me more as the Question's own field (moreText)
+    pane = feed.question_more(True)
+    pane.__enter__()
     for kind, card in CARDS.items():
         msgs = feed.expand(card)
         (OUT / f"{kind}.jsonl").write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs))

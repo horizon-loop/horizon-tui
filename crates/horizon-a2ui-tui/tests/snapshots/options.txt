@@ -26,7 +26,7 @@
 
    Message Claude Code                                                                         
 
-   ➜ Send    ⊕ Open in browser
+   ➜ Send 1 answer    ⊕ Open in browser
 
 
 

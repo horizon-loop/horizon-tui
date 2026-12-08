@@ -115,6 +115,24 @@ fn options_card_picks_and_answers() {
 }
 
 #[test]
+fn options_card_opens_tell_me_mores_field() {
+    // bluedoc binds moreText (/a/more) and morePlaceholder on Tell me more: picking it opens the field and the key
+    // reads Ask
+    let mut a = app(100, 40);
+    feed(&mut a, &["header", "options"]);
+    a.frame();
+    for _ in 0..4 {
+        press(&mut a, KeyCode::Down);
+    }
+    press(&mut a, KeyCode::Char(' '));
+    let out = lines(&mut a);
+    assert_eq!(out[0]["dataModelChanged"]["value"], serde_json::json!(["more"]), "{out:?}");
+    let text = a.frame().plain();
+    assert!(text.contains("What should the agent explain?"), "the field opens:\n{text}");
+    assert!(text.contains(" Ask "), "the key reads Ask:\n{text}");
+}
+
+#[test]
 fn questions_card_draws_each_question() {
     let mut a = app(100, 50);
     feed(&mut a, &["header", "questions"]);

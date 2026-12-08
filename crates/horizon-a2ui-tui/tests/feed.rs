@@ -60,7 +60,8 @@ fn pinned_composer_stays_at_the_bottom() {
     fixture(&mut a, "compose");
     fixture(&mut a, "options");
     fixture(&mut a, "steps");
-    ctl(&mut a, json!({"version": "1.0", "pin": {"surfaceId": "compose", "at": "bottom"}}));
+    // the Rex pane's composer surface (bluedoc-panes' COMPOSE_SID)
+    ctl(&mut a, json!({"version": "1.0", "pin": {"surfaceId": "_compose", "at": "bottom"}}));
     let text = a.frame().plain();
     // the composer's Send sits on the row with Open in browser (cards' keys read Send answer)
     let send = row_of(&text, "Open in browser").expect("the composer shows");
