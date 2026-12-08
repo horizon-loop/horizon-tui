@@ -51,6 +51,9 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Screenshots are current (tools/shots.py --check)
+        run: python3 tools/shots.py --check
+
   # RustSec advisories for the locked graph (deny.toml).
   advisories:
     name: Advisories (cargo deny)

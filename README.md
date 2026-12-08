@@ -5,6 +5,31 @@ HorizonUI for terminals, and `horizon-a2ui-tui`: an A2UI 1.0 renderer for a term
 - `crates/horizon-tui`: the library. It turns HorizonUI's tokens into terminal colours and provides a cell grid. Its widgets are the approved terminal designs: rounded outline cards, pills with round caps, outlined fields with the label in the top border, and focus drawn as an outline. `views.rs` maps a catalog component name and its resolved props to a drawing.
 - `crates/horizon-a2ui-tui`: the binary. A host pipes A2UI messages to its stdin. It draws the pane on `/dev/tty`, takes keys and the pointer from there, and writes what the user does to stdout. A2UI runs in `horizon-a2ui-core`, the engine HorizonUI's GPUI renderer uses; the A2UI conformance suites are its tests.
 
+## Screenshots
+
+These are the renderer's own output, not screen captures: `tools/shots.py` drives the pane with bluedoc's feed cards and draws its cells, and in the rich mode its kitty pictures, the way a typical terminal would. That means JetBrains Mono at 13 pt on a 2x display, Nerd Font icons and a 100-column pane.
+
+The rich mode, in terminals that speak kitty graphics, puts HorizonUI's chrome under the terminal's text. Every other terminal gets the same layout drawn in cells. Here, Tell me more is picked, so its field is open.
+
+| | Dark | Light |
+| --- | --- | --- |
+| Rich | <img src="docs/screenshots/options-rich-dark.png" width="400" alt="Options card, rich mode, dark"> | <img src="docs/screenshots/options-rich-light.png" width="400" alt="Options card, rich mode, light"> |
+| Cells | <img src="docs/screenshots/options-cells-dark.png" width="400" alt="Options card, cells, dark"> | <img src="docs/screenshots/options-cells-light.png" width="400" alt="Options card, cells, light"> |
+
+<details>
+<summary>A go-ahead and a steps card</summary>
+
+| | Dark | Light |
+| --- | --- | --- |
+| Rich | <img src="docs/screenshots/goahead-steps-rich-dark.png" width="400" alt="Go-ahead and steps cards, rich mode, dark"> | <img src="docs/screenshots/goahead-steps-rich-light.png" width="400" alt="Go-ahead and steps cards, rich mode, light"> |
+| Cells | <img src="docs/screenshots/goahead-steps-cells-dark.png" width="400" alt="Go-ahead and steps cards, cells, dark"> | <img src="docs/screenshots/goahead-steps-cells-light.png" width="400" alt="Go-ahead and steps cards, cells, light"> |
+
+</details>
+
+Point and ask (`--asks`): ⌥-click an option and type a question about it.
+
+<img src="docs/screenshots/ask-rich-dark.png" width="600" alt="The ask field open on an option, rich mode, dark">
+
 ## Install
 
 | Channel | Command |
@@ -74,6 +99,7 @@ When stdout is a terminal (no host), these lines show in the pane's status line 
 cargo test --workspace                    # golden screens, presets, the host contract, a pty run
 python3 tools/generate.py                 # theme.rs from HorizonUI's tokens (--check in CI)
 python3 tools/feed-fixtures.py --bluedoc <bluedoc checkout> --panes <bluedoc-panes checkout>
+python3 tools/shots.py                    # docs/screenshots (needs Pillow, JetBrains Mono and a Nerd Font; --check in CI)
 ```
 
 `crates/horizon-tui/tests/golden/` holds the approved design screens as cell grids. HorizonUI's design painter writes them (`plans/horizon-tui-design.paint.py --cells`), and the widgets must reproduce them cell for cell.
