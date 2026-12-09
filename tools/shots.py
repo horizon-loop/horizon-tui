@@ -3,6 +3,8 @@
 
     python3 tools/shots.py            # render and write the PNGs and their manifest
     python3 tools/shots.py --check    # exit 1 when the renderer's output no longer matches the manifest
+    python3 tools/shots.py --film answer --scheme dark --mode rich --to DIR [--frame window|none]
+                                      # a scripted session: a PNG per frame, film.json, film.mp4 and film.webm
 
 `cargo run --example shots` drives the app with bluedoc's feed fixtures and writes each frame's cells and, in the
 rich mode, each card's chrome picture (the PNG the kitty writer sends). This draws the cells over the pictures the
@@ -33,9 +35,9 @@ TITLE = 56                    # px of title bar (at 2x)
 RADIUS = 20
 
 
-def run_example(dest: Path) -> None:
+def run_example(dest: Path, *extra: str) -> None:
     subprocess.run(["cargo", "run", "--quiet", "--locked", "-p", "horizon-a2ui-tui", "--example",
-                    "shots", "--", str(dest)], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                    "shots", "--", *extra, str(dest)], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
 def fingerprints(dump: Path) -> dict:
@@ -201,6 +203,14 @@ def render(doc: dict, dump: Path, fonts: dict):
     return grid
 
 
+def bare(grid, doc: dict):
+    """The cells with the terminal's padding and nothing else."""
+    from PIL import Image
+    out = Image.new("RGBA", (grid.width + 2 * PAD, grid.height + 2 * PAD), doc["base"])
+    out.alpha_composite(grid, (PAD, PAD))
+    return out
+
+
 def frame(grid, doc: dict):
     """A plain terminal window around the cells: a title bar with its three buttons, the terminal's padding."""
     from PIL import Image, ImageDraw
@@ -245,12 +255,81 @@ def small(img):
     return out
 
 
+def load_fonts(args):
+    from PIL import ImageFont
+    regular = args.font or find(["JetBrainsMono-Regular.ttf", "JetBrainsMonoNL-Regular.ttf"])
+    nerd = args.nerd_font or find(["SymbolsNerdFont-Regular.ttf", "SymbolsNerdFontMono-Regular.ttf",
+                                   "*NerdFontMono-Regular.ttf"])
+    if not regular or not nerd:
+        sys.exit("needs JetBrains Mono and a Nerd Font: install them or pass --font and --nerd-font")
+    bold = regular.with_name(regular.name.replace("Regular", "Bold"))
+    size = 26                                  # 13 pt at 2x
+    return {"regular": ImageFont.truetype(str(regular), size),
+            "bold": ImageFont.truetype(str(bold if bold.exists() else regular), size),
+            "nerd": ImageFont.truetype(str(nerd), size), "size": size,
+            "nerd_at": lambda s: ImageFont.truetype(str(nerd), s),
+            "baseline": 9}
+
+
+def film(args) -> None:
+    """Plays a film from examples/shots.rs into args.to: frame-NNN.png, film.json (each frame's hold, what it shows,
+    the stdout lines it wrote, a fingerprint of its cells), film.mp4 (on black) and film.webm (with alpha)."""
+    import shutil
+    dest = args.to
+    dest.mkdir(parents=True, exist_ok=True)
+    fonts = load_fonts(args)
+    with tempfile.TemporaryDirectory() as tmp:
+        dump = Path(tmp)
+        run_example(dump, "--film", args.film, "--scheme", args.scheme, "--mode", args.mode)
+        doc = json.loads((dump / "film.json").read_text())
+        for old in dest.glob("frame-*.png"):
+            old.unlink()
+        lines = []
+        for f in doc["frames"]:
+            cells = json.loads((dump / f"{f['frame']}.json").read_text())
+            grid = render(cells, dump, fonts)
+            img = frame(grid, cells) if args.frame == "window" else bare(grid, cells)
+            png = f"{f['frame']}.png"
+            img.save(dest / png, optimize=True)
+            f["png"] = png
+            f["cells"] = hashlib.sha256((dump / f"{f['frame']}.json").read_bytes()).hexdigest()[:16]
+            lines.append(f"file '{png}'\nduration {f['holdMs'] / 1000:.3f}")
+        doc.update({"size": [img.width, img.height], "scale": 2, "cellPx": cells["cell"],
+                    "cols": cells["w"], "rows": cells["h"], "frameStyle": args.frame,
+                    "font": "JetBrains Mono 13 pt, Nerd Font icons",
+                    "command": f"python3 tools/shots.py --film {args.film} --scheme {args.scheme} --mode {args.mode}"
+                               f" --frame {args.frame} --to DIR"})
+        (dest / "film.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    if not shutil.which("ffmpeg"):
+        print("no ffmpeg: wrote the frames and film.json only")
+        return
+    # the concat list repeats the last frame so its duration counts
+    (dest / "frames.txt").write_text("\n".join(lines) + f"\nfile '{doc['frames'][-1]['png']}'\n")
+    common = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", "frames.txt"]
+    subprocess.run([*common, "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-crf", "18",
+                    "-movflags", "+faststart", "film.mp4"], cwd=dest, check=True)
+    subprocess.run([*common, "-vf", "fps=30,format=yuva420p", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "28",
+                    "-auto-alt-ref", "0", "film.webm"], cwd=dest, check=True)
+    (dest / "frames.txt").unlink()
+    for name in ("film.mp4", "film.webm"):
+        print(f"{dest / name}: {(dest / name).stat().st_size // 1024} KB")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="compare the renderer's output with the manifest")
     ap.add_argument("--font", type=Path, help="JetBrains Mono Regular (Bold is looked for beside it)")
     ap.add_argument("--nerd-font", type=Path, help="Symbols Nerd Font (or any Nerd Font Mono)")
+    ap.add_argument("--film", help="play a film from examples/shots.rs (answer) instead of the stills")
+    ap.add_argument("--scheme", choices=["dark", "light"], default="dark")
+    ap.add_argument("--mode", choices=["rich", "cells"], default="rich")
+    ap.add_argument("--frame", choices=["window", "none"], default="window", help="the film's window frame")
+    ap.add_argument("--to", type=Path, help="the film's output folder")
     args = ap.parse_args()
+    if args.film:
+        if not args.to:
+            sys.exit("--film needs --to")
+        return film(args)
     with tempfile.TemporaryDirectory() as tmp:
         dump = Path(tmp)
         run_example(dump)
@@ -263,19 +342,7 @@ def main() -> None:
                 sys.exit(1)
             print("screenshots are current")
             return
-        from PIL import ImageFont
-        regular = args.font or find(["JetBrainsMono-Regular.ttf", "JetBrainsMonoNL-Regular.ttf"])
-        nerd = args.nerd_font or find(["SymbolsNerdFont-Regular.ttf", "SymbolsNerdFontMono-Regular.ttf",
-                                       "*NerdFontMono-Regular.ttf"])
-        if not regular or not nerd:
-            sys.exit("needs JetBrains Mono and a Nerd Font: install them or pass --font and --nerd-font")
-        bold = regular.with_name(regular.name.replace("Regular", "Bold"))
-        size = 26                                  # 13 pt at 2x
-        fonts = {"regular": ImageFont.truetype(str(regular), size),
-                 "bold": ImageFont.truetype(str(bold if bold.exists() else regular), size),
-                 "nerd": ImageFont.truetype(str(nerd), size), "size": size,
-                 "nerd_at": lambda s: ImageFont.truetype(str(nerd), s),
-                 "baseline": 9}
+        fonts = load_fonts(args)
         OUT.mkdir(parents=True, exist_ok=True)
         for doc_path in sorted(dump.glob("*.json")):
             doc = json.loads(doc_path.read_text())
