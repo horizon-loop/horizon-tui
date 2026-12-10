@@ -29,7 +29,11 @@ def main():
                 f"      sha256 \"{sha}\"\n"
                 f"    end\n")
 
-    print(f'''class HorizonA2uiTui < Formula
+    print(f'''# typed: strict
+# frozen_string_literal: true
+
+# horizon-a2ui-tui: the prebuilt release binaries, written by tools/homebrew.py in horizon-loop/horizon-tui.
+class HorizonA2uiTui < Formula
   desc "A2UI 1.0 renderer for terminal panes, drawn with HorizonUI"
   homepage "{REPO}"
   version "{version}"
