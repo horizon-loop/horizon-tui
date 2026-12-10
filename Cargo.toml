@@ -15,5 +15,5 @@ too_many_arguments = "allow"
 
 [workspace.dependencies]
 horizon-tui = { path = "crates/horizon-tui" }
-# The A2UI 1.0 engine, from horizon-gpui (crates/horizon-a2ui-core), pinned to a release tag (v0.4.6: the catalog of HorizonUI 0.4.14).
-horizon-a2ui-core = { git = "https://github.com/horizon-loop/horizon-gpui", tag = "v0.4.6" }
+# The A2UI 1.0 engine, from horizon-gpui (crates/horizon-a2ui-core), pinned to a release tag (v0.4.9: the catalog of HorizonUI 0.4.15).
+horizon-a2ui-core = { git = "https://github.com/horizon-loop/horizon-gpui", tag = "v0.4.9" }
